@@ -8,3 +8,13 @@ saveExact: true
 
 # Supply-chain guard: do not resolve versions published less than a day ago.
 minimumReleaseAge: 1440
+
+# Install scripts are denied unless listed here as true. Each denial is deliberate:
+allowBuilds:
+  # Install-time analytics pulled in by swagger-ui-dist.
+  '@scarf/scarf': false
+  # Optional native speed-ups for ssh2 (used by testcontainers); pure-JS fallbacks work.
+  cpu-features: false
+  ssh2: false
+  # Post-install version notice only.
+  protobufjs: false

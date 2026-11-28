@@ -2,5 +2,6 @@ pnpm-lock.yaml
 **/dist/
 **/.next/
 **/coverage/
+**/coverage-integration/
 **/.turbo/
 **/next-env.d.ts

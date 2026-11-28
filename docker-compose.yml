@@ -158,6 +158,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: '4000'
+      LOG_LEVEL: info
+      REDIS_URL: redis://default:${REDIS_PASSWORD:-demo-only-redis}@redis:6379/0
     ports:
       - 127.0.0.1:${API_HOST_PORT:-4000}:4000
     depends_on:

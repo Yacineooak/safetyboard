@@ -1,14 +1,35 @@
 import { Controller, Get } from '@nestjs/common';
+import { HealthCheckService, type HealthCheckResult } from '@nestjs/terminus';
+import { SkipThrottle } from '@nestjs/throttler';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 
-export interface LivenessResponse {
-  status: 'ok';
-}
+import { ApiProblemResponses } from '../openapi/api-problem-responses.decorator.js';
+import { livenessSchema, readinessSchema, type Liveness } from './health.schemas.js';
+import { RedisHealthIndicator } from './redis.health.js';
 
+// Probes run every few seconds from orchestrators and must never be rate limited.
+@SkipThrottle()
+@ApiTags('health')
+@ApiProblemResponses(500)
 @Controller('health')
 export class HealthController {
-  /** Liveness: the process is up and serving HTTP. Readiness (dependencies) is added in M2. */
+  constructor(
+    private readonly health: HealthCheckService,
+    private readonly redis: RedisHealthIndicator,
+  ) {}
+
   @Get('live')
-  live(): LivenessResponse {
+  @ApiOperation({ summary: 'Liveness: the process is up and serving HTTP' })
+  @ApiOkResponse({ description: 'The API process is alive.', standardSchema: livenessSchema })
+  live(): Liveness {
     return { status: 'ok' };
+  }
+
+  @Get('ready')
+  @ApiOperation({ summary: 'Readiness: every dependency the API needs is reachable' })
+  @ApiOkResponse({ description: 'All dependencies are up.', standardSchema: readinessSchema })
+  @ApiProblemResponses(503)
+  ready(): Promise<HealthCheckResult> {
+    return this.health.check([() => this.redis.check('redis')]);
   }
 }

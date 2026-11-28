@@ -1,0 +1,32 @@
+// Writes the OpenAPI document to a file without starting the server or touching Redis.
+// Usage: node dist/openapi/export-openapi.js <output.json>   (see `pnpm openapi:generate`)
+import { writeFile } from 'node:fs/promises';
+
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+
+import { AppModule } from '../app.module.js';
+import { configureApp } from '../app.setup.js';
+import { parseEnv } from '../config/env.js';
+import { createOpenApiDocument } from './openapi.js';
+
+const output = process.argv[2];
+if (output === undefined) {
+  process.stderr.write('usage: export-openapi <output.json>\n');
+  process.exit(2);
+}
+
+// The client is lazy, so this address is never contacted.
+const config = parseEnv({
+  NODE_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  REDIS_URL: 'redis://127.0.0.1:6379',
+});
+const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
+  logger: false,
+  bodyParser: false,
+});
+configureApp(app, config);
+await writeFile(output, `${JSON.stringify(createOpenApiDocument(app), null, 2)}\n`);
+await app.close();
+process.stdout.write(`OpenAPI document written to ${output}\n`);

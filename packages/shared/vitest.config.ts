@@ -6,7 +6,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts'],
+      // schema.ts holds generated types only; there is no runtime code to cover.
+      exclude: ['src/**/*.test.ts', 'src/api/schema.ts'],
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
     },

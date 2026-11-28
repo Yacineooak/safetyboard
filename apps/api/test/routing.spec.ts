@@ -1,20 +1,14 @@
-import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/app.setup.js';
+import { createTestApp } from './support/test-app.js';
 
 describe('HTTP routing', () => {
-  let app: INestApplication<App>;
+  let app: NestExpressApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication<INestApplication<App>>();
-    configureApp(app);
-    await app.init();
+    app = await createTestApp();
   });
 
   afterAll(async () => {
@@ -36,4 +30,9 @@ describe('HTTP routing', () => {
       await request(app.getHttpServer()).get(path).expect(404);
     },
   );
+
+  it('does not advertise the framework', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/health/live');
+    expect(response.headers['x-powered-by']).toBeUndefined();
+  });
 });

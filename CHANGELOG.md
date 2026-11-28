@@ -8,6 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- API foundation:
+  - Configuration is validated at startup: a Zod schema with typed config, and errors that name variables without their values.
+  - Structured JSON logs through pino, one line per request: request id, method, path, status and duration. Headers, query strings and bodies are never logged.
+  - `X-Request-Id` is accepted when safe, otherwise generated, and echoed on every response.
+  - Every error is an RFC 9457 problem document with stable `type` URIs (documented in `docs/api/problems.md`) and the request id. Validation errors carry JSON Pointers; malformed JSON and oversized bodies are detected; unexpected errors are hidden behind a generic 500.
+  - Request validation uses Zod schemas through NestJS 12's Standard Schema support, and rejects unknown properties.
+  - `GET /api/v1/health/ready` checks Redis, next to the existing liveness endpoint.
+  - Rate limiting per client IP is backed by a Redis `ThrottlerStorage`: one atomic Lua script, hash-tagged keys, and fail-closed behaviour.
+  - OpenAPI 3.0.3 is generated from the same Zod schemas and served at `/api/docs`. `pnpm openapi:generate` exports it to `packages/shared` and generates an `openapi-fetch` client; a contract test and a CI diff check fail on drift. See ADR-0003.
+  - Testcontainers integration suite against real Redis covering window, block, expiry, isolation, concurrency and fail-closed behaviour, plus API readiness and rate limiting end to end.
+  - `pnpm stack:verify` now checks readiness, problem responses with request ids, and the served OpenAPI document.
+  - `pnpm dev` prepares itself: it creates `apps/api/.env` from the example, starts the compose Redis, and explains port conflicts with the containerised apps.
+- Dependabot keeps PostgreSQL on major version 16 and `@types/node` on the Node 24 major.
 - Local stack (`docker compose up -d --wait`):
   - Services: PostgreSQL 16, Redis 8, Keycloak 26.8, RustFS (S3), Mailpit, plus the API and web images. Every image is pinned by tag and digest, has a healthcheck and binds to localhost only.
   - Keycloak realm `safetyboard`:

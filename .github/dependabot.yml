@@ -39,3 +39,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 1
+    ignore:
+      # The specification pins PostgreSQL 16. A new major version cannot open an existing data
+      # volume (it needs pg_upgrade or a dump/restore), so it is a planned migration, not a bump.
+      - dependency-name: postgres
+        versions: ['>= 17']

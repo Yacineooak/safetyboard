@@ -62,7 +62,7 @@ async function http(url, init) {
   } catch {
     json = undefined;
   }
-  return { status: response.status, text, json };
+  return { status: response.status, headers: response.headers, text, json };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -347,6 +347,30 @@ check(
   'API liveness returns {"status":"ok"}',
   live.status === 200 && live.json?.status === 'ok',
   `${live.status} ${live.text}`,
+);
+const ready = await http(`${API}/api/v1/health/ready`);
+check(
+  'API readiness reports Redis up',
+  ready.status === 200 && ready.json?.info?.redis?.status === 'up',
+  `${ready.status} ${ready.text}`,
+);
+const missing = await http(`${API}/api/v1/verify-stack-missing`, {
+  headers: { 'x-request-id': 'verify-stack-1' },
+});
+check(
+  'API errors are RFC 9457 problem documents carrying the request id',
+  missing.status === 404 &&
+    (missing.headers.get('content-type') ?? '').startsWith('application/problem+json') &&
+    missing.headers.get('x-request-id') === 'verify-stack-1' &&
+    missing.json?.request_id === 'verify-stack-1' &&
+    missing.json?.type?.endsWith('#not-found'),
+  `${missing.status} ${missing.text}`,
+);
+const openapi = await http(`${API}/api/docs/openapi.json`);
+check(
+  'API serves its OpenAPI 3.0 document',
+  openapi.status === 200 && openapi.json?.openapi === '3.0.3',
+  String(openapi.status),
 );
 const home = await http(`${WEB}/`);
 check(

@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev",
+    "dev": "node scripts/dev-setup.mjs && turbo run dev",
     "lint": "turbo run lint && eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "turbo run typecheck",
@@ -20,6 +20,7 @@
     "test:integration": "turbo run test:integration",
     "coverage:summary": "node scripts/coverage-summary.mjs",
     "stack:verify": "node scripts/verify-stack.mjs",
+    "openapi:generate": "turbo run build --filter=@safetyboard/api && pnpm --filter @safetyboard/api openapi:export && pnpm --filter @safetyboard/shared openapi:types && prettier --write packages/shared/openapi/openapi.json packages/shared/src/api/schema.ts",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm audit --prod --audit-level high",
     "prepare": "husky"
   },
@@ -37,6 +38,7 @@
     "husky": "9.1.7",
     "lint-staged": "17.6.2",
     "prettier": "3.10.1",
+    "supports-color": "10.2.2",
     "turbo": "2.11.13",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0"

@@ -31,16 +31,17 @@ After changing that file, run `docker compose down -v` so the next start imports
 
 ## Services
 
-| Service         | URL (host)                                                   | Notes                                               |
-| --------------- | ------------------------------------------------------------ | --------------------------------------------------- |
-| Web             | http://localhost:3000                                        | Next.js standalone server                           |
-| API             | http://localhost:4000/api/v1/health/live                     | NestJS                                              |
-| Keycloak        | http://localhost:8080/admin                                  | Admin console: `admin` / `demo-only-keycloak-admin` |
-| Account console | http://localhost:8080/realms/safetyboard/account             | Sign in as any demo user                            |
-| RustFS (S3)     | http://localhost:9000 (API), http://localhost:9001 (console) | `demo-only-s3-access` / `demo-only-s3-secret`       |
-| Mailpit         | http://localhost:8025                                        | Catches all outgoing mail; SMTP stays internal      |
-| PostgreSQL      | `127.0.0.1:5433`                                             | 5433 so it does not clash with a native PostgreSQL  |
-| Redis           | `127.0.0.1:6379`                                             | Password `demo-only-redis`                          |
+| Service         | URL (host)                                                   | Notes                                                |
+| --------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
+| Web             | http://localhost:3000                                        | Next.js standalone server                            |
+| API             | http://localhost:4000/api/v1/health/ready                    | NestJS; readiness checks Redis                       |
+| API docs        | http://localhost:4000/api/docs                               | Swagger UI; raw document at `/api/docs/openapi.json` |
+| Keycloak        | http://localhost:8080/admin                                  | Admin console: `admin` / `demo-only-keycloak-admin`  |
+| Account console | http://localhost:8080/realms/safetyboard/account             | Sign in as any demo user                             |
+| RustFS (S3)     | http://localhost:9000 (API), http://localhost:9001 (console) | `demo-only-s3-access` / `demo-only-s3-secret`        |
+| Mailpit         | http://localhost:8025                                        | Catches all outgoing mail; SMTP stays internal       |
+| PostgreSQL      | `127.0.0.1:5433`                                             | 5433 so it does not clash with a native PostgreSQL   |
+| Redis           | `127.0.0.1:6379`                                             | Password `demo-only-redis`                           |
 
 All host ports are bound to `127.0.0.1` and can be changed in `.env` (see `.env.example`).
 
@@ -89,7 +90,36 @@ second reporter in the same tenant. Tenant names, people and `.example` addresse
 - OIDC discovery from inside the compose network;
 - PostgreSQL role attributes, and that the app role cannot create objects;
 - that buckets exist, anonymous listing is refused, and the exports lifecycle rule is set;
-- Mailpit, API and web endpoints.
+- Mailpit and web endpoints;
+- API liveness, and readiness with Redis up;
+- that an API error is an RFC 9457 problem document echoing the caller's `X-Request-Id`;
+- that the API serves its OpenAPI 3.0 document.
+
+## Running the API outside Docker
+
+To iterate on the API with hot reload while the rest of the stack runs in Docker:
+
+```sh
+pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:3000
+```
+
+`pnpm dev` first runs `scripts/dev-setup.mjs`. That script:
+
+- creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing;
+- starts the compose `redis` service;
+- stops with a clear message if Docker is not running, or if the `api`/`web` containers already
+  hold ports 4000/3000. Free them with `docker compose stop api web`.
+  The API validates every variable at startup and exits with the list of invalid names (never their
+  values). The variables are documented in `apps/api/.env.example`.
+
+## API conventions
+
+- **Versioning.** Every route lives under `/api/v1`.
+- **Errors.** Every error is `application/problem+json` (RFC 9457). The types are listed in [api/problems.md](api/problems.md).
+- **Request ids.** Every response carries `X-Request-Id`, and the same id appears in the problem body and in the log line. The API keeps a caller-supplied id if it is safe (1–128 characters from `A-Z a-z 0-9 . _ -`).
+- **Logs.** Each request produces one JSON line: method, path without the query string, status, duration and request id. Headers, query strings and bodies are never logged. Health probes are not logged.
+- **Rate limits.** Requests are limited per client IP (`RATE_LIMIT_*`). The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. Health probes are exempt.
+- **Contract.** After changing a route or schema, run `pnpm openapi:generate` to refresh `packages/shared/openapi/openapi.json` and the typed client; a test and CI both fail on drift ([ADR-0003](adr/0003-openapi-3.0-from-zod.md)).
 
 ## Troubleshooting
 

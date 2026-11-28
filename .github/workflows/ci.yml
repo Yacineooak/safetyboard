@@ -45,8 +45,13 @@ jobs:
       - name: Unit tests with coverage
         run: pnpm test
 
-      - name: Integration tests
+      - name: Integration tests (Testcontainers)
         run: pnpm test:integration
+
+      - name: Generated API contract and client are up to date
+        run: |
+          pnpm openapi:generate
+          git diff --exit-code -- packages/shared/openapi packages/shared/src/api
 
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high

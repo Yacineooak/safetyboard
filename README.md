@@ -2,7 +2,13 @@
 
 A multi-tenant web application for reporting safety incidents and tracking corrective actions through a controlled workflow. It is a reference implementation built with synthetic data. Two design goals drive it: the database itself enforces tenant isolation (PostgreSQL Row-Level Security), and a Next.js backend-for-frontend keeps OIDC tokens out of the browser.
 
-> **Status: early development.** The monorepo toolchain and CI (milestone M0) and the local Docker stack with Keycloak, PostgreSQL, Redis, S3 storage and Mailpit (M1) are in place. The API, database schema and UI are being built milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> **Status: early development.** In place so far:
+>
+> - the monorepo toolchain and CI (milestone M0);
+> - the local Docker stack with Keycloak, PostgreSQL, Redis, S3 storage and Mailpit (M1);
+> - the API foundation (M2): validated configuration, structured JSON logs with request ids, RFC 9457 errors, health checks, Redis-backed rate limiting, and an OpenAPI contract with a generated typed client.
+>
+> The database schema, authentication, domain features and UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 
@@ -35,27 +41,40 @@ Requires Node.js 24.22.3 (see `.node-version`) and Corepack, which ships with No
 ```sh
 corepack enable
 pnpm install
-pnpm verify   # lint, typecheck, unit + integration tests, dependency audit
-pnpm dev      # api on http://localhost:4000, web on http://localhost:3000
+pnpm verify   # lint, typecheck, unit + integration tests (needs Docker), dependency audit
 ```
 
-The API answers `GET /api/v1/health/live` with `{"status":"ok"}`.
+To run the apps with hot reload (Docker must be running):
+
+```sh
+pnpm dev      # api on http://localhost:4000 (docs at /api/docs), web on http://localhost:3000
+```
+
+On first run this creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) and
+starts the compose Redis service. If the `api`/`web` containers hold ports 4000/3000, it says so
+and stops; free them with `docker compose stop api web`.
+
+Every error the API returns is an RFC 9457 problem document; the types are listed in
+[docs/api/problems.md](docs/api/problems.md). After changing an API route or schema, run
+`pnpm openapi:generate` to refresh the committed OpenAPI document and the typed client in
+`packages/shared`.
 
 ## Repository layout
 
 ```
 apps/api         NestJS REST API
 apps/web         Next.js web app and backend-for-frontend
-packages/shared  Domain vocabulary and schemas shared by both apps
+packages/shared  Domain vocabulary, problem-details schema, OpenAPI document and typed API client
 docker           Dockerfiles, Keycloak realm, Postgres and storage init scripts
 scripts          Repository tooling (stack verification, coverage summary)
-docs             Local development guide and architecture decision records
+docs             Local development guide, API problem types and architecture decision records
 ```
 
 ## Design decisions
 
 - [ADR-0001: Node 24, TypeScript 6, ESM and Vitest for the API](docs/adr/0001-toolchain-node24-ts6-esm-vitest.md)
 - [ADR-0002: RustFS instead of MinIO for local S3 storage](docs/adr/0002-object-storage-rustfs.md)
+- [ADR-0003: OpenAPI 3.0.3, generated from Zod schemas](docs/adr/0003-openapi-3.0-from-zod.md)
 
 ## License
 
