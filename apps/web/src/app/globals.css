@@ -1,0 +1,16 @@
+@import 'tailwindcss';
+
+/* The full design-token system (light/dark themes, spacing, radius, type scale) arrives in M8. */
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}

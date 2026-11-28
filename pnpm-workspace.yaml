@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Fail fast on the wrong Node version and record exact versions.
+engineStrict: true
+saveExact: true
+
+# Supply-chain guard: do not resolve versions published less than a day ago.
+minimumReleaseAge: 1440

@@ -1,0 +1,11 @@
+# Normalise every text file to LF, including on Windows checkouts.
+# Shell scripts and configs mounted into Linux containers break with CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff2 binary

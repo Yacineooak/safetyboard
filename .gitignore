@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Turborepo
+.turbo/
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# Environment (only the documented example is committed)
+.env
+.env.*
+!.env.example
+
+# Local tooling
+*.log
+*.pem
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
