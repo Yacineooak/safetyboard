@@ -1,0 +1,369 @@
+{
+  "realm": "safetyboard",
+  "displayName": "SafetyBoard (demo)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "accessTokenLifespan": 300,
+  "accessCodeLifespan": 60,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "admin",
+        "description": "Everything in the tenant, including users, sites and reopening closed incidents."
+      },
+      {
+        "name": "manager",
+        "description": "Edits and transitions incidents, creates and assigns corrective actions, exports CSV."
+      },
+      {
+        "name": "reporter",
+        "description": "Reports incidents, edits own incidents until investigation starts, completes own actions."
+      },
+      {
+        "name": "viewer",
+        "description": "Read-only access to incidents, actions and the dashboard."
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "safetyboard-web",
+      "name": "SafetyBoard web (backend-for-frontend)",
+      "description": "Confidential client used server-side by the Next.js BFF. Authorization Code + PKCE only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SAFETYBOARD_WEB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:3000",
+      "baseUrl": "/",
+      "redirectUris": ["http://localhost:3000/api/auth/callback"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "backchannel.logout.session.required": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "user.attribute": "tenant_id",
+            "claim.name": "tenant_id",
+            "jsonType.label": "String",
+            "multivalued": "false"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "audience-safetyboard-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "safetyboard-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "safetyboard-api",
+      "name": "SafetyBoard API (audience only)",
+      "description": "Represents the API as a token audience. No login flows are enabled.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "admin@alder.example",
+      "email": "admin@alder.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Amara",
+      "lastName": "Okafor",
+      "attributes": {
+        "tenant_id": ["8c670997-b241-4217-b1b9-0f25fffe5ec1"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["admin"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "manager@alder.example",
+      "email": "manager@alder.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Lukas",
+      "lastName": "Brandt",
+      "attributes": {
+        "tenant_id": ["8c670997-b241-4217-b1b9-0f25fffe5ec1"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["manager"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "reporter@alder.example",
+      "email": "reporter@alder.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Priya",
+      "lastName": "Raman",
+      "attributes": {
+        "tenant_id": ["8c670997-b241-4217-b1b9-0f25fffe5ec1"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["reporter"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "reporter2@alder.example",
+      "email": "reporter2@alder.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Tomás",
+      "lastName": "Ferreira",
+      "attributes": {
+        "tenant_id": ["8c670997-b241-4217-b1b9-0f25fffe5ec1"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["reporter"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "viewer@alder.example",
+      "email": "viewer@alder.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Hana",
+      "lastName": "Sato",
+      "attributes": {
+        "tenant_id": ["8c670997-b241-4217-b1b9-0f25fffe5ec1"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["viewer"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "admin@birch.example",
+      "email": "admin@birch.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Daniel",
+      "lastName": "Mensah",
+      "attributes": {
+        "tenant_id": ["5de35dab-80d5-4903-85bc-3be5d3c93421"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["admin"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "manager@birch.example",
+      "email": "manager@birch.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Sofia",
+      "lastName": "Lindqvist",
+      "attributes": {
+        "tenant_id": ["5de35dab-80d5-4903-85bc-3be5d3c93421"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["manager"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "reporter@birch.example",
+      "email": "reporter@birch.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Omar",
+      "lastName": "Haddad",
+      "attributes": {
+        "tenant_id": ["5de35dab-80d5-4903-85bc-3be5d3c93421"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["reporter"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "reporter2@birch.example",
+      "email": "reporter2@birch.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Grace",
+      "lastName": "Whitfield",
+      "attributes": {
+        "tenant_id": ["5de35dab-80d5-4903-85bc-3be5d3c93421"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["reporter"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    },
+    {
+      "username": "viewer@birch.example",
+      "email": "viewer@birch.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Mei",
+      "lastName": "Chen",
+      "attributes": {
+        "tenant_id": ["5de35dab-80d5-4903-85bc-3be5d3c93421"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SAFETYBOARD_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["viewer"],
+      "clientRoles": {
+        "account": ["view-profile", "manage-account"]
+      }
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"tenant_id\",\"displayName\":\"Tenant\",\"validations\":{\"pattern\":{\"pattern\":\"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\",\"error-message\":\"Tenant must be a lowercase UUID.\"}},\"required\":{\"roles\":[\"admin\"]},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

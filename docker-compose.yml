@@ -1,0 +1,194 @@
+# SafetyBoard local stack: `docker compose up -d --wait`.
+#
+# Every default value below is DEMO-ONLY. They let a fresh clone start with one command;
+# override any of them in a `.env` file next to this file (see .env.example). Host ports
+# are bound to 127.0.0.1 only, so nothing is reachable from other machines.
+name: safetyboard
+
+x-app-hardening: &app-hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  tmpfs: [/tmp]
+
+services:
+  postgres:
+    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo-only-postgres}
+      SAFETYBOARD_OWNER_PASSWORD: ${SAFETYBOARD_OWNER_PASSWORD:-demo-only-owner}
+      SAFETYBOARD_APP_PASSWORD: ${SAFETYBOARD_APP_PASSWORD:-demo-only-app}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-demo-only-keycloak-db}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 5433 on the host so it never clashes with a natively installed PostgreSQL on 5432.
+      - 127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      # TCP check: the temporary server used during init scripts listens on the socket only,
+      # so this passes only once initialisation has finished.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, safetyboard]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    command:
+      [redis-server, --appendonly, 'yes', --requirepass, '${REDIS_PASSWORD:-demo-only-redis}']
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-demo-only-redis}
+    volumes:
+      - redis-data:/data
+    ports:
+      - 127.0.0.1:${REDIS_HOST_PORT:-6379}:6379
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test: [CMD-SHELL, 'redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    command: [start-dev, --import-realm]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-demo-only-keycloak-db}
+      # Browsers reach Keycloak on localhost; containers use http://keycloak:8080. Tokens always
+      # carry the localhost issuer; back-channel endpoints follow the URL used for the request.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      KC_HEALTH_ENABLED: 'true'
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-demo-only-keycloak-admin}
+      # Resolved by placeholders in docker/keycloak/realm-export.json at import time.
+      SAFETYBOARD_WEB_CLIENT_SECRET: ${SAFETYBOARD_WEB_CLIENT_SECRET:-demo-only-web-client-secret}
+      SAFETYBOARD_DEMO_PASSWORD: ${SAFETYBOARD_DEMO_PASSWORD:-demo-only-Passw0rd}
+    volumes:
+      - ./docker/keycloak/realm-export.json:/opt/keycloak/data/import/safetyboard-realm.json:ro
+    ports:
+      - 127.0.0.1:${KEYCLOAK_HOST_PORT:-8080}:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      # The image ships without curl; use bash's /dev/tcp against the management port.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  storage:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: http://localhost:${S3_CONSOLE_HOST_PORT:-9001}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-demo-only-s3-access}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-demo-only-s3-secret}
+    volumes:
+      - storage-data:/data
+    ports:
+      - 127.0.0.1:${S3_HOST_PORT:-9000}:9000
+      - 127.0.0.1:${S3_CONSOLE_HOST_PORT:-9001}:9001
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, http://127.0.0.1:9000/health]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  # One-shot: creates the private buckets (idempotent), then exits 0.
+  storage-init:
+    image: amazon/aws-cli:2.42.4@sha256:4a1a668837d5f97ced202e03827da1bc0b48cda946be89909cd7a02023f62921
+    entrypoint: [/bin/sh, /init/init.sh]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-demo-only-s3-access}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-demo-only-s3-secret}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://storage:9000
+      AWS_EC2_METADATA_DISABLED: 'true'
+      S3_ATTACHMENTS_BUCKET: safetyboard-attachments
+      S3_EXPORTS_BUCKET: safetyboard-exports
+    volumes:
+      - ./docker/storage:/init:ro
+    depends_on:
+      storage:
+        condition: service_healthy
+    security_opt: ['no-new-privileges:true']
+    restart: 'no'
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    environment:
+      MP_MAX_MESSAGES: '500'
+    ports:
+      # Web UI only. SMTP (1025) stays on the compose network.
+      - 127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test: [CMD, /mailpit, readyz]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: safetyboard-api:local
+    environment:
+      NODE_ENV: production
+      PORT: '4000'
+    ports:
+      - 127.0.0.1:${API_HOST_PORT:-4000}:4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    <<: *app-hardening
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    image: safetyboard-web:local
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOSTNAME: 0.0.0.0
+    ports:
+      - 127.0.0.1:${WEB_HOST_PORT:-3000}:3000
+    depends_on:
+      api:
+        condition: service_healthy
+    <<: *app-hardening
+    tmpfs: [/tmp, /app/apps/web/.next/cache]
+
+volumes:
+  postgres-data:
+  redis-data:
+  storage-data:

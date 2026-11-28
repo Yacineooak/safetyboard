@@ -8,11 +8,32 @@ updates:
     cooldown:
       default-days: 1
     open-pull-requests-limit: 10
+    ignore:
+      # Node.js type definitions must match the runtime major pinned in .node-version (24).
+      # Bump them together with the runtime, not on their own.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       minor-and-patch:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 1
+
+  # Base images in docker/*.Dockerfile (pinned by tag and digest).
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 1
+
+  # Service images in docker-compose.yml (pinned by tag and digest).
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly

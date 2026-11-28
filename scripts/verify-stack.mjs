@@ -1,0 +1,359 @@
+// Verifies the running local stack (`docker compose up -d --wait`) end to end:
+// container health, the imported Keycloak realm and the claims in issued tokens, database
+// roles, buckets and every HTTP endpoint. Plain Node 24, no dependencies.
+// Usage: pnpm stack:verify   (exit code 1 if any check fails)
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(import.meta.dirname, '..');
+const env = { ...readDotEnv(path.join(root, '.env')), ...process.env };
+const setting = (name, fallback) => env[name] ?? fallback;
+
+const KEYCLOAK = `http://localhost:${setting('KEYCLOAK_HOST_PORT', '8080')}`;
+const REALM = 'safetyboard';
+const ISSUER = `${KEYCLOAK}/realms/${REALM}`;
+const API = `http://localhost:${setting('API_HOST_PORT', '4000')}`;
+const WEB = `http://localhost:${setting('WEB_HOST_PORT', '3000')}`;
+const S3 = `http://localhost:${setting('S3_HOST_PORT', '9000')}`;
+const MAILPIT = `http://localhost:${setting('MAILPIT_HOST_PORT', '8025')}`;
+const APP_ROLES = ['admin', 'manager', 'reporter', 'viewer'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+let failures = 0;
+
+function check(description, passed, detail = '') {
+  if (passed) {
+    console.log(`  ✓ ${description}`);
+  } else {
+    failures += 1;
+    console.log(`  ✗ ${description}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function section(title) {
+  console.log(`\n${title}`);
+}
+
+function readDotEnv(file) {
+  if (!existsSync(file)) return {};
+  const entries = readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && line.includes('='))
+    .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]);
+  return Object.fromEntries(entries);
+}
+
+function compose(...args) {
+  return execFileSync('docker', ['compose', ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+async function http(url, init) {
+  const response = await fetch(url, init);
+  const text = await response.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: response.status, text, json };
+}
+
+// ---------------------------------------------------------------------------------------
+section('Containers');
+const services = compose('ps', '--all', '--format', 'json')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line));
+const byName = new Map(services.map((s) => [s.Service, s]));
+for (const name of ['postgres', 'redis', 'keycloak', 'storage', 'mailpit', 'api', 'web']) {
+  const s = byName.get(name);
+  check(
+    `${name} is running and healthy`,
+    s?.State === 'running' && s.Health === 'healthy',
+    s ? `${s.State}/${s.Health}` : 'missing',
+  );
+}
+const init = byName.get('storage-init');
+check(
+  'storage-init completed with exit code 0',
+  init?.State === 'exited' && init.ExitCode === 0,
+  init ? `${init.State}, exit ${init.ExitCode}` : 'missing',
+);
+
+// ---------------------------------------------------------------------------------------
+section('Keycloak realm');
+const realmExport = JSON.parse(
+  readFileSync(path.join(root, 'docker/keycloak/realm-export.json'), 'utf8'),
+);
+const adminToken = (
+  await http(`${KEYCLOAK}/realms/master/protocol/openid-connect/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'password',
+      client_id: 'admin-cli',
+      username: setting('KEYCLOAK_ADMIN_USERNAME', 'admin'),
+      password: setting('KEYCLOAK_ADMIN_PASSWORD', 'demo-only-keycloak-admin'),
+    }),
+  })
+).json?.access_token;
+check('admin API token obtained', typeof adminToken === 'string');
+// Returns the parsed body of a successful admin API call, or undefined so checks fail cleanly.
+const admin = async (p) => {
+  const r = await http(`${KEYCLOAK}/admin/realms/${REALM}${p}`, {
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  return r.status >= 200 && r.status < 300 ? r.json : undefined;
+};
+
+const profile = await admin('/users/profile');
+const tenantAttr = profile?.attributes?.find((a) => a.name === 'tenant_id');
+check(
+  'tenant_id is declared in the user profile, viewable and editable by admins only',
+  JSON.stringify(tenantAttr?.permissions) === JSON.stringify({ view: ['admin'], edit: ['admin'] }),
+  JSON.stringify(tenantAttr?.permissions),
+);
+
+const users = (await admin('/users?briefRepresentation=false&max=200')) ?? [];
+const expected = realmExport.users;
+check(
+  `all ${expected.length} demo users imported`,
+  expected.every((e) => users.some((u) => u.username === e.username)),
+  `${users.length} found`,
+);
+
+// Without these account-client roles the Keycloak account console rejects the user's token.
+const [accountClient] = (await admin('/clients?clientId=account')) ?? [];
+const missingAccountRoles = [];
+for (const user of users) {
+  const mapped =
+    (await admin(`/users/${user.id}/role-mappings/clients/${accountClient?.id}`)) ?? [];
+  const names = mapped.map((r) => r.name);
+  if (!['view-profile', 'manage-account'].every((r) => names.includes(r))) {
+    missingAccountRoles.push(user.username);
+  }
+}
+check(
+  'every demo user can use the account console (view-profile, manage-account)',
+  users.length > 0 && missingAccountRoles.length === 0,
+  missingAccountRoles.join(', '),
+);
+
+const tenants = new Map();
+for (const e of expected) {
+  const tenantId = e.attributes.tenant_id[0];
+  if (!tenants.has(tenantId)) tenants.set(tenantId, new Set());
+  for (const role of e.realmRoles) tenants.get(tenantId).add(role);
+}
+check(
+  'exactly two tenants, each with a UUID id',
+  tenants.size === 2 && [...tenants.keys()].every((t) => UUID.test(t)),
+);
+for (const [tenantId, roles] of tenants) {
+  check(
+    `tenant ${tenantId} has a user for every role`,
+    APP_ROLES.every((r) => roles.has(r)),
+    [...roles].join(','),
+  );
+}
+
+const [webClient] = (await admin('/clients?clientId=safetyboard-web')) ?? [];
+check('client safetyboard-web exists', Boolean(webClient));
+check(
+  'safetyboard-web is confidential with Authorization Code only',
+  webClient?.publicClient === false &&
+    webClient.standardFlowEnabled &&
+    !webClient.implicitFlowEnabled &&
+    !webClient.directAccessGrantsEnabled &&
+    !webClient.serviceAccountsEnabled,
+);
+check(
+  'safetyboard-web requires PKCE S256',
+  webClient?.attributes?.['pkce.code.challenge.method'] === 'S256',
+);
+check(
+  'safetyboard-web redirect URIs are exact (no wildcards)',
+  webClient?.redirectUris?.length > 0 && webClient.redirectUris.every((u) => !u.includes('*')),
+  JSON.stringify(webClient?.redirectUris),
+);
+const secret = (await admin(`/clients/${webClient?.id}/client-secret`))?.value;
+check(
+  'client secret placeholder was resolved at import',
+  typeof secret === 'string' && !secret.startsWith('${'),
+);
+
+const directGrant = await http(`${ISSUER}/protocol/openid-connect/token`, {
+  method: 'POST',
+  body: new URLSearchParams({
+    grant_type: 'password',
+    client_id: 'safetyboard-web',
+    client_secret: secret ?? '',
+    username: expected[0].username,
+    password: setting('SAFETYBOARD_DEMO_PASSWORD', 'demo-only-Passw0rd'),
+  }),
+});
+// The same error code is returned for bad client credentials, so also require the reason.
+check(
+  'password grant is refused for safetyboard-web',
+  directGrant.json?.error === 'unauthorized_client' &&
+    /direct access grants/i.test(directGrant.json.error_description ?? ''),
+  directGrant.text,
+);
+
+section('Access token claims (one per demo user)');
+for (const e of expected) {
+  const user = users.find((u) => u.username === e.username);
+  const token = await admin(
+    `/clients/${webClient?.id}/evaluate-scopes/generate-example-access-token?scope=openid&userId=${user?.id}`,
+  );
+  const audiences = [token?.aud].flat();
+  const roles = token?.roles ?? [];
+  const problems = [
+    token?.iss !== ISSUER && `iss=${token?.iss}`,
+    !audiences.includes('safetyboard-api') && `aud=${JSON.stringify(token?.aud)}`,
+    token?.tenant_id !== e.attributes.tenant_id[0] && `tenant_id=${token?.tenant_id}`,
+    JSON.stringify(roles) !== JSON.stringify(e.realmRoles) && `roles=${JSON.stringify(roles)}`,
+  ].filter(Boolean);
+  check(`${e.username}: iss, aud, tenant_id and roles`, problems.length === 0, problems.join(', '));
+}
+
+section('OIDC discovery from inside the compose network');
+const discovery = JSON.parse(
+  compose(
+    'exec',
+    '-T',
+    'api',
+    'node',
+    '-e',
+    `fetch('http://keycloak:8080/realms/${REALM}/.well-known/openid-configuration').then(r=>r.text()).then(t=>process.stdout.write(t))`,
+  ),
+);
+check('issuer matches the browser-facing URL', discovery.issuer === ISSUER, discovery.issuer);
+check(
+  'token endpoint and JWKS stay on the internal host',
+  discovery.token_endpoint.startsWith('http://keycloak:8080/') &&
+    discovery.jwks_uri.startsWith('http://keycloak:8080/'),
+);
+
+// ---------------------------------------------------------------------------------------
+section('PostgreSQL roles');
+const roleRows = compose(
+  'exec',
+  '-T',
+  'postgres',
+  'psql',
+  '-U',
+  'postgres',
+  '-tA',
+  '-F',
+  ',',
+  '-c',
+  "select rolname, rolsuper, rolbypassrls, rolcreaterole from pg_roles where rolname in ('safetyboard_owner','safetyboard_app') order by 1",
+)
+  .trim()
+  .split('\n')
+  .map((line) => line.split(','));
+check('safetyboard_owner and safetyboard_app exist', roleRows.length === 2);
+for (const [name, superuser, bypassRls, createRole] of roleRows) {
+  check(
+    `${name} is not superuser, cannot bypass RLS or create roles`,
+    superuser === 'f' && bypassRls === 'f' && createRole === 'f',
+  );
+}
+let createDenied = false;
+try {
+  compose(
+    'exec',
+    '-T',
+    '-e',
+    `PGPASSWORD=${setting('SAFETYBOARD_APP_PASSWORD', 'demo-only-app')}`,
+    'postgres',
+    'psql',
+    '-h',
+    '127.0.0.1',
+    '-U',
+    'safetyboard_app',
+    '-d',
+    'safetyboard',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-c',
+    'create table verify_probe(id int)',
+  );
+} catch (error) {
+  createDenied = String(error.stderr).includes('permission denied for schema public');
+}
+check('safetyboard_app cannot create objects in the application schema', createDenied);
+
+// ---------------------------------------------------------------------------------------
+section('Object storage');
+const buckets = JSON.parse(
+  compose(
+    'run',
+    '--rm',
+    '--no-deps',
+    '-T',
+    '--entrypoint',
+    'aws',
+    'storage-init',
+    's3api',
+    'list-buckets',
+    '--query',
+    'Buckets[].Name',
+    '--output',
+    'json',
+  ),
+);
+for (const bucket of ['safetyboard-attachments', 'safetyboard-exports']) {
+  check(`bucket ${bucket} exists`, buckets.includes(bucket));
+  check(
+    `bucket ${bucket} refuses anonymous listing`,
+    (await http(`${S3}/${bucket}/`)).status === 403,
+  );
+}
+const lifecycle = JSON.parse(
+  compose(
+    'run',
+    '--rm',
+    '--no-deps',
+    '-T',
+    '--entrypoint',
+    'aws',
+    'storage-init',
+    's3api',
+    'get-bucket-lifecycle-configuration',
+    '--bucket',
+    'safetyboard-exports',
+    '--output',
+    'json',
+  ),
+);
+check(
+  'exports expire after one day',
+  lifecycle.Rules?.some((r) => r.Status === 'Enabled' && r.Expiration?.Days === 1),
+);
+
+// ---------------------------------------------------------------------------------------
+section('HTTP endpoints');
+check('Mailpit is ready', (await http(`${MAILPIT}/readyz`)).status === 200);
+const live = await http(`${API}/api/v1/health/live`);
+check(
+  'API liveness returns {"status":"ok"}',
+  live.status === 200 && live.json?.status === 'ok',
+  `${live.status} ${live.text}`,
+);
+const home = await http(`${WEB}/`);
+check(
+  'web home page renders',
+  home.status === 200 && home.text.includes('SafetyBoard'),
+  String(home.status),
+);
+
+console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
+process.exitCode = failures === 0 ? 0 : 1;

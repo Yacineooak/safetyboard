@@ -5,6 +5,9 @@
   "description": "SafetyBoard REST API (NestJS).",
   "license": "MIT",
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "nest build",
     "dev": "nest start --watch",
