@@ -1,5 +1,5 @@
 import { Alert } from '@/components/ui/alert';
-import { ButtonLink } from '@/components/ui/button';
+import { buttonClasses } from '@/components/ui/button';
 import { SIGN_IN_ERRORS, type SignInError } from '@/lib/auth/constants';
 
 /**
@@ -21,10 +21,13 @@ export function SignInPanel({
           {SIGN_IN_ERRORS[error]}
         </Alert>
       )}
-      {/* A full navigation, not a client-side transition: the next stop is Keycloak. */}
-      <ButtonLink href={href} prefetch={false} className="w-full">
+      {/*
+        A plain link, not next/link: the next stop is Keycloak, on another origin, so the
+        browser must navigate rather than fetch the route's payload.
+      */}
+      <a href={href} className={`${buttonClasses()} w-full`}>
         Sign in with your organization account
-      </ButtonLink>
+      </a>
     </div>
   );
 }

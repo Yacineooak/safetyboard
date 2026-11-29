@@ -24,9 +24,10 @@ export default defineConfig({
         // the server only). Every piece they compose is unit-tested; the composed pages are
         // checked end to end by `pnpm stack:verify` (sign-in, dashboard, sign-out) and by the
         // Playwright suites (M10). The root layout renders <html>/<body>.
+        // Parentheses are escaped: in a glob, `(app)` would be a pattern group.
         'src/app/layout.tsx',
-        'src/app/(app)/layout.tsx',
-        'src/app/(app)/page.tsx',
+        'src/app/\\(app\\)/layout.tsx',
+        'src/app/\\(app\\)/**/page.tsx',
         'src/app/login/page.tsx',
         'src/components/app-shell/app-shell.tsx',
       ],

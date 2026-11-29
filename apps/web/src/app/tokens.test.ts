@@ -78,8 +78,12 @@ describe.each([
     BACKGROUNDS.flatMap((bg) => [
       ['accent', bg],
       ['border-strong', bg],
+      ['chart-low', bg],
+      ['chart-medium', bg],
+      ['chart-high', bg],
+      ['chart-critical', bg],
     ]),
-  )('shows %s against %s at 3:1 or more (focus rings, input borders)', (fg, bg) => {
+  )('shows %s against %s at 3:1 or more (focus rings, input borders, chart marks)', (fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(3);
   });
 });

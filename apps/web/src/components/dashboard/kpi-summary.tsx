@@ -1,12 +1,16 @@
 import type { ApiSchemas } from '@safetyboard/shared';
 
+import type { ReactNode } from 'react';
+
 import { Alert } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatDate } from '@/lib/format';
 import { serverApi } from '@/lib/server/current-user';
+
+import { CountUp } from './count-up';
 
 type KpiDay = ApiSchemas['KpiDay'];
 
-const integer = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 
 /** "6.5 h" under two days, "3.2 d" from then on, "No closures" without any. */
@@ -21,7 +25,7 @@ function Stat({
   hint,
 }: {
   readonly label: string;
-  readonly value: string;
+  readonly value: ReactNode;
   readonly hint: string;
 }) {
   return (
@@ -36,23 +40,29 @@ function Stat({
 /** The latest day's figures, as aggregated by the worker (ADR-0008). */
 export function KpiTiles({ day }: { readonly day: KpiDay }) {
   return (
-    <dl className="grid gap-4 sm:grid-cols-3">
-      <Stat
-        label="Open incidents"
-        value={integer.format(day.open_incidents)}
-        hint="Not yet closed"
-      />
-      <Stat
-        label="Overdue actions"
-        value={integer.format(day.overdue_actions)}
-        hint="Open or in progress, past their due date"
-      />
-      <Stat
-        label="Mean time to close"
-        value={formatDuration(day.mean_hours_to_close)}
-        hint="Incidents closed in the last 30 days"
-      />
-    </dl>
+    <div className="flex flex-col gap-2">
+      <dl className="grid gap-4 sm:grid-cols-3">
+        <Stat
+          label="Open incidents"
+          value={<CountUp value={day.open_incidents} />}
+          hint="Not yet closed"
+        />
+        <Stat
+          label="Overdue actions"
+          value={<CountUp value={day.overdue_actions} />}
+          hint="Open or in progress, past their due date"
+        />
+        <Stat
+          label="Mean time to close"
+          value={formatDuration(day.mean_hours_to_close)}
+          hint="Incidents closed in the last 30 days"
+        />
+      </dl>
+      <p className="text-xs text-text-muted">
+        As aggregated on <time dateTime={day.day}>{formatDate(day.day)}</time>; the worker refreshes
+        these figures every night and when it starts.
+      </p>
+    </div>
   );
 }
 

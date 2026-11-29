@@ -15,21 +15,26 @@ export function isActive(pathname: string, href: string): boolean {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** The primary navigation; the current page is marked for assistive technology too. */
-export function MainNav({ items }: { readonly items: readonly NavItem[] }) {
-  const pathname = usePathname();
+/** The links themselves; `pathname` marks the current section (none while it is unknown). */
+export function NavList({
+  items,
+  pathname,
+}: {
+  readonly items: readonly NavItem[];
+  readonly pathname?: string;
+}) {
   return (
-    <nav aria-label="Main">
-      <ul className="flex items-center gap-1">
+    <nav aria-label="Main" className="-mx-1 overflow-x-auto">
+      <ul className="flex items-center gap-1 px-1">
         {items.map((item) => {
-          const active = isActive(pathname, item.href);
+          const active = pathname !== undefined && isActive(pathname, item.href);
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
-                  'inline-flex h-9 items-center rounded-md px-3 text-sm font-medium',
+                  'inline-flex h-9 items-center rounded-md px-3 text-sm font-medium whitespace-nowrap',
                   active ? 'bg-accent-soft text-accent-text' : 'text-text-muted hover:bg-sunken',
                 )}
               >
@@ -41,4 +46,13 @@ export function MainNav({ items }: { readonly items: readonly NavItem[] }) {
       </ul>
     </nav>
   );
+}
+
+/**
+ * The primary navigation, with the current section marked for assistive technology too. The
+ * path is request-time data on dynamic routes, so the app shell renders this inside a
+ * Suspense boundary with `NavList` (no current section) as its fallback.
+ */
+export function MainNav({ items }: { readonly items: readonly NavItem[] }) {
+  return <NavList items={items} pathname={usePathname()} />;
 }

@@ -8,6 +8,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Web features (M9, ADR-0010):
+  - **Dashboard:** key figures from the nightly aggregation (counting up), a 12-week severity trend and incidents by site (Recharts, each with a data table for screen readers), and a live activity feed.
+  - **Incidents:** a filterable, sortable, paged list whose view is saved in the URL; reporting with inline validation and an Idempotency-Key; a detail page with editing, the workflow moves the API allows (closing and reopening ask first), corrective actions, attachments and a timeline from the audit trail.
+  - **Corrective actions:** added from an incident; started, completed and cancelled optimistically, with rollback and a toast if refused; a board by status with Mine, Overdue and All views.
+  - **Attachments:** checked in the browser (PNG, JPEG, PDF, 10 MB) before upload, downloaded through fresh presigned links.
+  - **CSV export:** of the current view, with progress until the download link.
+  - **Sites** (admins add, rename and delete), **People** (members, roles and what each role can do) and **Settings** (theme, account, sign-out).
+  - **Live updates:** server-sent events through the BFF refresh whatever the page shows, and feed the activity list.
+  - **UX states:** skeletons, empty states with a next step, error and not-found states, confirm dialogs, toasts, a light/dark/system theme without a flash, and motion that stops under reduced motion.
+  - TanStack Query, Zustand, motion and Recharts.
+  - Tests: component tests with Testing Library for the forms, filters, workflow, actions (optimistic and rollback), uploads, export, sites, live events, feed, theme and UI states; unit tests for filters, forms, timeline, dashboard aggregation and formatting. `pnpm stack:verify` renders every main page after a real sign-in.
 - Web foundation and BFF authentication (M8, ADR-0009):
   - Sign-in through the Next.js BFF, with Authorization Code + PKCE (S256), `state` and `nonce`, using openid-client 6. The code is redeemed server-side, and the tokens never reach the browser: they live in an iron-session sealed cookie (`__Host-sb-session`, httpOnly, Secure, `SameSite=Lax`, split in two chunks).
   - The sign-in attempt is sealed in a separate 10-minute cookie and spent at the callback. Return paths are limited to this site.

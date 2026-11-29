@@ -70,6 +70,27 @@ The realm export fixes each user's Keycloak id, which becomes the token's `sub` 
 database seed stores the same ids in `users.keycloak_sub`, so every demo login maps to its row
 (a unit test keeps the realm export and the seed data in step).
 
+## Using the app
+
+Open http://localhost:3000 and sign in with a demo user (above). A walkthrough that touches
+every part ([ADR-0010](adr/0010-web-data-flow-and-live-updates.md)):
+
+1. **As `reporter@alder.example`**: **Incidents → Report an incident**. The form checks the
+   fields inline; the new incident opens with its reference (`INC-2026-…`).
+2. **As `manager@alder.example`** (another browser, or after signing out):
+   - the dashboard's **Live activity** shows reports and changes as they happen;
+   - open the incident and **Start investigation**, then **Add corrective action** with an owner and a due date;
+   - **Move to corrective action**; attach a photo or PDF (PNG, JPEG or PDF up to 10 MB);
+   - mark the action done (on the incident, or on the **Actions** board), then **Close incident** (it asks first);
+   - the timeline records every step.
+3. **As `admin@alder.example`**: **Reopen** a closed incident; add, rename or delete a site under
+   **Sites** (a site with incidents cannot be deleted).
+4. **Incidents → Export CSV** (managers and admins) exports the current view; the worker builds
+   the file and the dialog offers the download.
+5. **Settings** switches between the system, light and dark themes.
+
+Birch Freight's users see none of Alder Works' data, and the reverse.
+
 ## How identity is wired
 
 - **Clients.**
@@ -129,6 +150,7 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - after the callback, the session cookies are httpOnly, Secure and `SameSite=Lax` with no token inside, and the only readable cookie is the CSRF token;
   - the dashboard shows the user's name and figures, with no token anywhere in the page;
   - the BFF reaches the API with the session (`GET /api/v1/me`);
+  - every main page renders (incidents, an incident, reporting, actions, sites, people, settings) with no token in its HTML;
   - cross-site reads, and state changes without the CSRF token or from another origin, get `403`;
   - sign-out refuses a wrong token, deletes the cookies and ends the Keycloak session, which returns to the app without a confirmation page;
 - the domain API, read-only so the demo data stays as seeded:

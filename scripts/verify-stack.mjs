@@ -763,6 +763,39 @@ check(
   String(accepted.status),
 );
 
+// Every main page renders for a signed-in user, from the API's data, read-only.
+const firstIncident = (
+  await (
+    await browserFetch(webJar, `${WEB}/api/v1/incidents?limit=1`, {
+      headers: { 'sec-fetch-site': 'same-origin' },
+    })
+  ).json()
+).items?.[0];
+const pages = [
+  ['/incidents', 'Every incident reported in your organization.'],
+  ['/incidents?status=open&sort=-severity', 'Every incident reported in your organization.'],
+  [`/incidents/${firstIncident?.id}`, firstIncident?.reference ?? 'no incident'],
+  ['/incidents/new', 'Report an incident'],
+  ['/actions?view=all', 'Corrective actions'],
+  ['/sites', 'Where your teams work.'],
+  ['/people', 'What each role can do'],
+  ['/settings', 'Appearance'],
+];
+const rendered = [];
+for (const [path, marker] of pages) {
+  const page = await browserFetch(webJar, `${WEB}${path}`);
+  const html = await page.text();
+  rendered.push([path, page.status === 200 && html.includes(marker) && !JWT.test(html)]);
+}
+check(
+  'the incidents list, an incident, reporting, actions, sites, people and settings render (no token in any)',
+  rendered.every(([, passed]) => passed),
+  rendered
+    .filter(([, passed]) => !passed)
+    .map(([path]) => path)
+    .join(', '),
+);
+
 const signOut = (token) =>
   browserFetch(webJar, `${WEB}/api/auth/logout`, {
     method: 'POST',

@@ -3,11 +3,17 @@ import { type ReactNode, Suspense } from 'react';
 import { getCsrfToken, getCurrentUser } from '@/lib/server/current-user';
 
 import { Brand } from './brand';
-import { MainNav, type NavItem } from './main-nav';
+import { MainNav, type NavItem, NavList } from './main-nav';
 import { UserMenu, UserMenuSkeleton } from './user-menu';
 
-/** The sections of the app. M9 adds incidents, actions and the admin pages. */
-export const NAV_ITEMS: readonly NavItem[] = [{ href: '/', label: 'Dashboard' }];
+/** The sections of the app. Sites and people are read by everyone, managed by admins. */
+export const NAV_ITEMS: readonly NavItem[] = [
+  { href: '/', label: 'Dashboard' },
+  { href: '/incidents', label: 'Incidents' },
+  { href: '/actions', label: 'Actions' },
+  { href: '/sites', label: 'Sites' },
+  { href: '/people', label: 'People' },
+];
 
 async function SignedInUser() {
   const [user, csrfToken] = await Promise.all([getCurrentUser(), getCsrfToken()]);
@@ -31,7 +37,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       <header className="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
           <Brand />
-          <MainNav items={NAV_ITEMS} />
+          <Suspense fallback={<NavList items={NAV_ITEMS} />}>
+            <MainNav items={NAV_ITEMS} />
+          </Suspense>
           <div className="ml-auto">
             <Suspense fallback={<UserMenuSkeleton />}>
               <SignedInUser />

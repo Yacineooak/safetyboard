@@ -61,3 +61,17 @@ export function bffClient(): ApiClient {
   }
   return client;
 }
+
+/**
+ * Uploads a form (multipart) through the BFF with the CSRF header. openapi-fetch would
+ * serialize the body itself; a file upload goes as the browser builds it.
+ */
+export async function bffUpload(path: string, form: FormData): Promise<Response> {
+  const token = readCookie(document.cookie, CSRF_COOKIE);
+  return fetch(path, {
+    method: 'POST',
+    body: form,
+    credentials: 'same-origin',
+    headers: token === undefined ? {} : { [CSRF_HEADER]: token },
+  });
+}
