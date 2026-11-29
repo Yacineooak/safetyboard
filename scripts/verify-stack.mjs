@@ -1,9 +1,11 @@
 // Verifies the running local stack (`docker compose up -d --wait`) end to end:
 // container health, the imported Keycloak realm and the claims in issued tokens, database
-// roles, schema, seed and row-level security, buckets and every HTTP endpoint.
+// roles, schema, seed and row-level security, buckets, every HTTP endpoint, and API
+// authentication with real tokens from a scripted Authorization Code + PKCE sign-in.
 // Plain Node 24, no dependencies.
 // Usage: pnpm stack:verify   (exit code 1 if any check fails)
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -467,6 +469,121 @@ check(
   home.status === 200 && home.text.includes('SafetyBoard'),
   String(home.status),
 );
+
+// ---------------------------------------------------------------------------------------
+section('API authentication (real Keycloak tokens)');
+// Signs a demo user in the way the web BFF will: Authorization Code + PKCE (S256) with state
+// and nonce, on the confidential web client. The redirect is read, never followed.
+async function signIn(username) {
+  const b64 = (bytes) => bytes.toString('base64url');
+  const verifier = b64(randomBytes(32));
+  const state = b64(randomBytes(16));
+  const redirectUri = webClient?.redirectUris?.[0] ?? '';
+  const authorize = new URL(`${ISSUER}/protocol/openid-connect/auth`);
+  authorize.search = new URLSearchParams({
+    client_id: 'safetyboard-web',
+    response_type: 'code',
+    scope: 'openid',
+    redirect_uri: redirectUri,
+    state,
+    nonce: b64(randomBytes(16)),
+    code_challenge: b64(createHash('sha256').update(verifier).digest()),
+    code_challenge_method: 'S256',
+  });
+  const page = await fetch(authorize, { redirect: 'manual' });
+  const form = /<form[^>]*\bid="kc-form-login"[^>]*>/.exec(await page.text())?.[0];
+  const action = form?.match(/action="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+  if (!action) return undefined;
+  const cookie = page.headers
+    .getSetCookie()
+    .map((c) => c.split(';', 1)[0])
+    .join('; ');
+  const login = await fetch(action, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie },
+    body: new URLSearchParams({
+      username,
+      password: setting('SAFETYBOARD_DEMO_PASSWORD', 'demo-only-Passw0rd'),
+      credentialId: '',
+    }),
+  });
+  const callback = new URL(login.headers.get('location') ?? 'about:blank');
+  const code = callback.searchParams.get('code');
+  if (!code || callback.searchParams.get('state') !== state) return undefined;
+  const tokens = await http(`${ISSUER}/protocol/openid-connect/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+      client_id: 'safetyboard-web',
+      client_secret: secret ?? '',
+    }),
+  });
+  return tokens.json;
+}
+const me = (token) =>
+  http(`${API}/api/v1/me`, token ? { headers: { authorization: `Bearer ${token}` } } : {});
+
+const anonymous = await me();
+check(
+  'GET /api/v1/me without a token is a 401 problem with a Bearer challenge',
+  anonymous.status === 401 &&
+    anonymous.json?.type?.endsWith('#unauthorized') &&
+    anonymous.headers.get('www-authenticate') === 'Bearer realm="safetyboard"',
+  `${anonymous.status} ${anonymous.headers.get('www-authenticate')}`,
+);
+
+let sample;
+for (const e of expected) {
+  const user = users.find((u) => u.username === e.username);
+  const tokens = await signIn(e.username);
+  sample ??= tokens;
+  const response = tokens ? await me(tokens.access_token) : undefined;
+  check(
+    `${e.username}: signs in with PKCE, and the API sees their sub, tenant and roles`,
+    response?.status === 200 &&
+      response.json?.sub === user?.id &&
+      response.json?.tenant_id === e.attributes.tenant_id[0] &&
+      JSON.stringify(response.json?.roles) === JSON.stringify(e.realmRoles),
+    tokens ? `${response?.status} ${response?.text}` : 'sign-in failed',
+  );
+}
+
+const authenticated = sample ? await me(sample.access_token) : undefined;
+check(
+  'authenticated requests count against both the per-IP and the per-user limit',
+  authenticated?.headers.get('x-ratelimit-limit-ip') !== null &&
+    authenticated?.headers.get('x-ratelimit-limit-user') !== null,
+  `ip=${authenticated?.headers.get('x-ratelimit-limit-ip')} user=${authenticated?.headers.get('x-ratelimit-limit-user')}`,
+);
+// A genuine token whose tenant is switched to the other tenant, keeping the signature.
+const [jwtHeader, jwtPayload = '', jwtSignature] = (sample?.access_token ?? '').split('.');
+const claims = JSON.parse(Buffer.from(jwtPayload, 'base64url').toString() || '{}');
+const otherTenant = [...tenants.keys()].find((tenant) => tenant !== claims.tenant_id);
+const tampered = Buffer.from(JSON.stringify({ ...claims, tenant_id: otherTenant })).toString(
+  'base64url',
+);
+check(
+  'the edited token really differs from the issued one',
+  Boolean(otherTenant) && tampered !== jwtPayload,
+);
+for (const [description, token] of [
+  ['an ID token', sample?.id_token],
+  ['a refresh token', sample?.refresh_token],
+  ["the master realm's admin token", adminToken],
+  ['an access token edited to name the other tenant', `${jwtHeader}.${tampered}.${jwtSignature}`],
+]) {
+  const rejected = await me(token);
+  check(
+    `the API rejects ${description} with 401 invalid_token`,
+    rejected.status === 401 &&
+      (rejected.headers.get('www-authenticate') ?? '').includes('error="invalid_token"'),
+    `${rejected.status} ${rejected.headers.get('www-authenticate')}`,
+  );
+}
 
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
 process.exitCode = failures === 0 ? 0 : 1;

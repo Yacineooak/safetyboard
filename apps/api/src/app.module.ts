@@ -1,7 +1,10 @@
 import { type DynamicModule, Module } from '@nestjs/common';
-import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import type { DestinationStream } from 'pino';
 
+import { AuthModule } from './auth/auth.module.js';
+import { AuthenticationGuard } from './auth/authentication.guard.js';
+import { AuthorizationGuard } from './auth/authorization.guard.js';
 import { LoggingModule } from './common/logging/logging.module.js';
 import { ProblemDetailsFilter } from './common/problem/problem-details.filter.js';
 import { ProblemValidationPipe } from './common/problem/problem-validation.pipe.js';
@@ -11,6 +14,7 @@ import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
+import { RequestThrottlerGuard } from './throttling/request-throttler.guard.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 
 export interface AppModuleOptions {
@@ -30,11 +34,18 @@ export class AppModule {
         DatabaseModule,
         TenancyModule,
         ThrottlingModule,
+        AuthModule,
         HealthModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
         { provide: APP_PIPE, useClass: ProblemValidationPipe },
+        // Global guards run in this order. Authentication verifies the token (and sets the
+        // tenant) without rejecting; rate limiting then counts the request per IP and, when
+        // authenticated, per user; authorization finally answers 401/403/503 or lets it in.
+        { provide: APP_GUARD, useClass: AuthenticationGuard },
+        { provide: APP_GUARD, useClass: RequestThrottlerGuard },
+        { provide: APP_GUARD, useClass: AuthorizationGuard },
       ],
     };
   }

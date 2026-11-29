@@ -1,6 +1,71 @@
 {
   "openapi": "3.0.3",
   "paths": {
+    "/api/v1/me": {
+      "get": {
+        "operationId": "meGet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The verified identity of the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Retry-After gives the wait in seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The authenticated caller, as the API sees them",
+        "tags": ["auth"]
+      }
+    },
     "/api/v1/health/live": {
       "get": {
         "operationId": "healthLive",
@@ -57,7 +122,7 @@
             }
           },
           "503": {
-            "description": "Service unavailable",
+            "description": "Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -85,7 +150,40 @@
   "tags": [],
   "servers": [],
   "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "A Keycloak access token of the `safetyboard` realm whose `aud` includes `safetyboard-api`. Its `tenant_id` claim selects the tenant and its `roles` claim the permissions."
+      }
+    },
     "schemas": {
+      "Me": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Keycloak user id, the `sub` claim of the token."
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Tenant every request of this caller runs in."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["admin", "manager", "reporter", "viewer"]
+            },
+            "description": "Application roles from the token."
+          }
+        },
+        "required": ["sub", "tenant_id", "roles"],
+        "additionalProperties": false
+      },
       "Liveness": {
         "type": "object",
         "properties": {

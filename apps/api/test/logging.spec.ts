@@ -3,8 +3,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { Public } from '../src/auth/access-policy.js';
 import { createTestApp } from './support/test-app.js';
 
+@Public()
 @Controller('test-logging')
 class LoggedController {
   @Get()

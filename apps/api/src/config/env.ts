@@ -25,6 +25,9 @@ const postgresUrl = z.url({
   error: 'Must be a postgres:// or postgresql:// URL',
 });
 
+const httpUrl = (description: string) =>
+  z.url({ protocol: /^https?$/, error: `Must be an http:// or https:// URL (${description})` });
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
@@ -41,7 +44,15 @@ const envSchema = z.object({
     .regex(/^\d+(kb|mb)$/, 'Must look like 100kb or 1mb')
     .default('100kb'),
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(300),
+  RATE_LIMIT_IP_MAX_REQUESTS: z.coerce.number().int().positive().default(300),
+  RATE_LIMIT_USER_MAX_REQUESTS: z.coerce.number().int().positive().default(120),
+  // Compared exactly with the token's `iss`: no trailing slash for a Keycloak realm.
+  AUTH_ISSUER: httpUrl('the realm issuer'),
+  AUTH_AUDIENCE: z.string().min(1).default('safetyboard-api'),
+  // Where the signing keys are fetched. Defaults to the Keycloak certs endpoint of the issuer;
+  // set it when the API reaches Keycloak on another host than browsers do (back-channel).
+  AUTH_JWKS_URL: httpUrl('the JWKS endpoint').optional(),
+  AUTH_CLOCK_TOLERANCE_SECONDS: z.coerce.number().int().min(0).max(60).default(5),
 });
 
 export interface AppConfig {
@@ -58,7 +69,19 @@ export interface AppConfig {
   };
   readonly redis: { readonly url: string };
   readonly http: { readonly trustProxy: TrustProxy; readonly bodyLimit: string };
-  readonly rateLimit: { readonly windowSeconds: number; readonly maxRequests: number };
+  readonly rateLimit: {
+    readonly windowSeconds: number;
+    /** Per client IP, for every request including unauthenticated ones. */
+    readonly ipMaxRequests: number;
+    /** Per authenticated user (`tenant_id` + `sub`). */
+    readonly userMaxRequests: number;
+  };
+  readonly auth: {
+    readonly issuer: string;
+    readonly audience: string;
+    readonly jwksUrl: string;
+    readonly clockToleranceSeconds: number;
+  };
 }
 
 /** Thrown when the environment is invalid. Issues name variables, never their values. */
@@ -101,7 +124,14 @@ export function parseEnv(env: Env): AppConfig {
     http: { trustProxy: e.TRUST_PROXY, bodyLimit: e.BODY_LIMIT },
     rateLimit: {
       windowSeconds: e.RATE_LIMIT_WINDOW_SECONDS,
-      maxRequests: e.RATE_LIMIT_MAX_REQUESTS,
+      ipMaxRequests: e.RATE_LIMIT_IP_MAX_REQUESTS,
+      userMaxRequests: e.RATE_LIMIT_USER_MAX_REQUESTS,
+    },
+    auth: {
+      issuer: e.AUTH_ISSUER,
+      audience: e.AUTH_AUDIENCE,
+      jwksUrl: e.AUTH_JWKS_URL ?? `${e.AUTH_ISSUER}/protocol/openid-connect/certs`,
+      clockToleranceSeconds: e.AUTH_CLOCK_TOLERANCE_SECONDS,
     },
   };
 }

@@ -14,6 +14,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { Public } from '../src/auth/access-policy.js';
 import { ProblemException } from '../src/common/problem/problem.exception.js';
 import { createTestApp } from './support/test-app.js';
 
@@ -25,6 +26,7 @@ const createWidgetSchema = z.strictObject({
 const listQuerySchema = z.strictObject({ limit: z.coerce.number().int().max(100) });
 const idParamSchema = z.uuid();
 
+@Public()
 @Controller('test-problems')
 class ProblemTestController {
   @Post('widgets')

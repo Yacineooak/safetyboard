@@ -1,42 +1,18 @@
-import {
-  Body,
-  type CanActivate,
-  Controller,
-  Delete,
-  type ExecutionContext,
-  Get,
-  HttpCode,
-  Injectable,
-  Module,
-  Param,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Delete, Get, HttpCode, Module, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 
+import { Public, RequireCapability } from '../../src/auth/access-policy.js';
 import { ProblemException } from '../../src/common/problem/problem.exception.js';
 import { Site } from '../../src/db/entities/index.js';
-import { setRequestTenant } from '../../src/tenancy/request-tenant.js';
 import { TenantContext } from '../../src/tenancy/tenant-context.js';
-import { parseTenantId } from '../../src/tenancy/tenant-id.js';
-
-/** Header read by the test-only guard below. Production code never reads a tenant header. */
-export const TEST_TENANT_HEADER = 'x-test-tenant-id';
+import { bearer } from './tokens.js';
 
 /**
- * Test-only stand-in for the authentication guard (M4), which takes the tenant from a verified
- * token. Here the test chooses it through a header, so the tenancy layer can be exercised on
- * its own.
+ * `Authorization` header for a caller of `tenantId`. The tenant reaches the request the only way
+ * it can in production: as the `tenant_id` claim of a verified access token.
  */
-@Injectable()
-class TestTenantGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
-    const tenantId = parseTenantId(request.headers[TEST_TENANT_HEADER]);
-    if (tenantId !== undefined) setRequestTenant(request, tenantId);
-    return true;
-  }
+export function asTenant(tenantId: string): Promise<string> {
+  return bearer({ tenantId, roles: ['admin'] });
 }
 
 const createSiteSchema = z.strictObject({
@@ -49,7 +25,7 @@ const createSiteSchema = z.strictObject({
 export const capturedContexts: TenantContext[] = [];
 
 /** Endpoints that use the request-scoped tenant context the way domain modules will. */
-@UseGuards(TestTenantGuard)
+@RequireCapability('read')
 @Controller('test-tenancy')
 class TenancyProbeController {
   constructor(private readonly tenant: TenantContext) {}
@@ -75,7 +51,15 @@ class TenancyProbeController {
     return site;
   }
 
+  /** A public route has no tenant: touching tenant data there must fail. */
+  @Public()
+  @Get('public-sites')
+  async publicSites(): Promise<number> {
+    return (await this.tenant.getRepository(Site).find()).length;
+  }
+
   @Post('sites')
+  @RequireCapability('site:manage')
   async create(@Body({ schema: createSiteSchema }) body: z.infer<typeof createSiteSchema>) {
     const repository = this.tenant.getRepository(Site);
     const result = await repository.insert({
@@ -91,6 +75,7 @@ class TenancyProbeController {
   }
 
   @Delete('sites/:id')
+  @RequireCapability('site:manage')
   @HttpCode(200)
   async remove(@Param('id', { schema: z.uuid() }) id: string): Promise<{ affected: number }> {
     const result = await this.tenant.getRepository(Site).delete({ id });

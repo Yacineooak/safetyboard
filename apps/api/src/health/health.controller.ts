@@ -1,15 +1,17 @@
 import { Controller, Get } from '@nestjs/common';
 import { HealthCheckService, type HealthCheckResult } from '@nestjs/terminus';
-import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 
+import { Public } from '../auth/access-policy.js';
 import { ApiProblemResponses } from '../openapi/api-problem-responses.decorator.js';
+import { SkipAllThrottlers } from '../throttling/request-throttler.guard.js';
 import { livenessSchema, readinessSchema, type Liveness } from './health.schemas.js';
 import { PostgresHealthIndicator } from './postgres.health.js';
 import { RedisHealthIndicator } from './redis.health.js';
 
-// Probes run every few seconds from orchestrators and must never be rate limited.
-@SkipThrottle()
+// Probes run every few seconds from orchestrators: no credentials, never rate limited.
+@Public()
+@SkipAllThrottlers()
 @ApiTags('health')
 @ApiProblemResponses(500)
 @Controller('health')

@@ -8,6 +8,7 @@ import {
 import { problemDetailsSchema } from '@safetyboard/shared';
 import { z } from 'zod';
 
+import { BEARER_SECURITY_SCHEME } from '../auth/access-policy.js';
 import { PROBLEM_SCHEMA_NAME } from './api-problem-responses.decorator.js';
 
 /** Bumped with each API release; the document itself is the versioned contract. */
@@ -34,6 +35,17 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     )
     .setVersion(API_VERSION)
     .setLicense('MIT', 'https://opensource.org/licenses/MIT')
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description:
+          'A Keycloak access token of the `safetyboard` realm whose `aud` includes `safetyboard-api`. ' +
+          'Its `tenant_id` claim selects the tenant and its `roles` claim the permissions.',
+      },
+      BEARER_SECURITY_SCHEME,
+    )
     .build();
 
   const document = SwaggerModule.createDocument(app, config, { operationIdFactory: operationId });

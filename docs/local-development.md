@@ -76,7 +76,8 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - `tenant_id`, taken from the user attribute;
   - `roles`, the user's realm roles (`admin`, `manager`, `reporter`, `viewer`).
 - **Tenant attribute.** `tenant_id` is declared in the realm's user profile with **view/edit permission for admins only**. Users cannot see or change their tenant in the account console.
-- **Hostnames.** Browsers reach Keycloak at `localhost:8080`, containers at `keycloak:8080`. `KC_HOSTNAME` pins the issuer to the browser URL, and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` keeps token and JWKS endpoints on the internal host for server-to-server calls.
+- **Hostnames.** Browsers reach Keycloak at `localhost:8080`, containers at `keycloak:8080`. `KC_HOSTNAME` pins the issuer to the browser URL, and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` keeps token and JWKS endpoints on the internal host for server-to-server calls. The compose `api` therefore has `AUTH_ISSUER=http://localhost:8080/realms/safetyboard` and fetches its keys from `AUTH_JWKS_URL=http://keycloak:8080/realms/safetyboard/protocol/openid-connect/certs`.
+- **API authentication** ([ADR-0005](adr/0005-api-authentication-and-authorization.md)). The API accepts only RS256 access tokens from that issuer whose `aud` includes `safetyboard-api`, checks `exp` and `nbf`, and rejects tokens without a valid `tenant_id`. The tenant of every request comes from that claim, and the `roles` claim decides access through the role matrix in `packages/shared/src/authorization.ts`.
 - **Database roles.** PostgreSQL has two application roles, created by `docker/postgres/init/`; migrations add the tables, grants and row-level security policies.
   - `safetyboard_owner` owns the schema and runs migrations and the seed.
   - `safetyboard_app` is the runtime role: no ownership, no `BYPASSRLS`, row privileges only.
@@ -104,7 +105,12 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
 - Mailpit and web endpoints;
 - API liveness, and readiness with Redis and PostgreSQL up;
 - that an API error is an RFC 9457 problem document echoing the caller's `X-Request-Id`;
-- that the API serves its OpenAPI 3.0 document.
+- that the API serves its OpenAPI 3.0 document;
+- API authentication with real tokens:
+  - `GET /api/v1/me` without a token is a `401` with a Bearer challenge;
+  - every demo user signs in through Authorization Code + PKCE, and the API returns their `sub`, tenant and roles;
+  - authenticated responses carry both the per-IP and the per-user rate-limit headers;
+  - ID tokens, refresh tokens, the master realm's admin token and an access token with edited claims are rejected with `401 invalid_token`.
 
 ## Running the API outside Docker
 
@@ -117,7 +123,7 @@ pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:300
 `pnpm dev` first runs `scripts/dev-setup.mjs`. That script:
 
 - creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing, or adds the variables the example gained since (existing values are kept);
-- starts the compose `postgres` and `redis` services;
+- starts the compose `postgres`, `redis` and `keycloak` services (the API fetches Keycloak's signing keys from `http://localhost:8080`; Keycloak's first start takes about a minute);
 - runs `pnpm db:migrate` and `pnpm db:seed`, which are both idempotent;
 - stops with a clear message if Docker is not running, or if the `api`/`web` containers already
   hold ports 4000/3000. Free them with `docker compose stop api web`.
@@ -151,8 +157,8 @@ run `docker compose down -v`.
   `tenant_id` to the transaction-local setting `app.tenant_id`. Without the setting, every table
   looks empty and inserts fail. The owner is subject to the policies too.
 - The API wraps each authenticated request in one transaction that first runs
-  `SELECT set_config('app.tenant_id', $1, true)`. The tenant comes from the token (the
-  authentication guard arrives in M4), never from client input.
+  `SELECT set_config('app.tenant_id', $1, true)`. The tenant comes from the verified token's
+  `tenant_id` claim, never from client input.
 - Code gets repositories from the request-scoped `TenantContext`, which is bound to that
   transaction. Background jobs use `TenantTransactions.run(tenantId, work)`.
 - References between tables are composite foreign keys that include `tenant_id`, so a row
@@ -176,7 +182,14 @@ security, you see every tenant's rows.
 - **Errors.** Every error is `application/problem+json` (RFC 9457). The types are listed in [api/problems.md](api/problems.md).
 - **Request ids.** Every response carries `X-Request-Id`, and the same id appears in the problem body and in the log line. The API keeps a caller-supplied id if it is safe (1–128 characters from `A-Z a-z 0-9 . _ -`).
 - **Logs.** Each request produces one JSON line: method, path without the query string, status, duration and request id. Headers, query strings and bodies are never logged. Health probes are not logged.
-- **Rate limits.** Requests are limited per client IP (`RATE_LIMIT_*`). The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. Health probes are exempt.
+- **Authentication.** Every route declares `@Public()`, `@Authenticated()` or `@RequireCapability(...)`; the API refuses to start if one does not. Send `Authorization: Bearer <access token>`. Missing or invalid tokens get `401`, missing roles `403`, an unreachable Keycloak key set `503`. `GET /api/v1/me` shows how the API sees a token.
+- **Rate limits.** Two fixed-window limits, each one budget across all routes (`RATE_LIMIT_*`):
+  - per client IP for every request, including those rejected with `401`;
+  - per user (`tenant_id` + `sub`) for authenticated ones.
+
+  The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. A `429` carries `Retry-After`. Health probes are exempt.
+
+- **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF (M8), every browser request reaches the API from the BFF's address. So the BFF must forward the browser's address in `X-Forwarded-For`, and `TRUST_PROXY` must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. With the default (`false`), all BFF traffic shares one per-IP budget, and only the per-user limit tells users apart.
 - **Contract.** After changing a route or schema, run `pnpm openapi:generate` to refresh `packages/shared/openapi/openapi.json` and the typed client; a test and CI both fail on drift ([ADR-0003](adr/0003-openapi-3.0-from-zod.md)).
 
 ## Troubleshooting
@@ -189,3 +202,6 @@ security, you see every tenant's rows.
 - **Realm changes don't appear.** Run `docker compose down -v`, because the realm is imported only on first start.
 - **`db:migrate failed: ... DATABASE_OWNER_URL`.** `apps/api/.env` predates the database settings. Run `pnpm dev` once, which adds the missing variables, or copy them from `apps/api/.env.example`.
 - **The API is not ready and `checks.postgres` is `down`.** PostgreSQL is not reachable with `DATABASE_URL`. Start it with `docker compose up -d --wait postgres`.
+- **The API exits with `AUTH_ISSUER: Must be an http:// or https:// URL`.** `apps/api/.env` predates authentication. Run `pnpm dev` once, which adds the missing variables, or copy them from `apps/api/.env.example`.
+- **Every request gets `401` with "The access token is not valid for this API."** The API log line `Rejected an invalid access token` names the reason. `issuer` usually means `KEYCLOAK_HOST_PORT` changed, which changes the issuer, without updating `AUTH_ISSUER`.
+- **Requests get `503` "Authentication is temporarily unavailable."** The API cannot fetch Keycloak's keys from `AUTH_JWKS_URL`. Start Keycloak with `docker compose up -d --wait keycloak`.

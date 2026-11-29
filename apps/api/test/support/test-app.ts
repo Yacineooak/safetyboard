@@ -5,13 +5,17 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorageService, type ThrottlerStorage } from '@nestjs/throttler';
 import { getDataSourceToken } from '@nestjs/typeorm';
+import type { JWTVerifyGetKey } from 'jose';
+import { Logger } from 'nestjs-pino';
 
 import { AppModule } from '../../src/app.module.js';
+import { ACCESS_TOKEN_KEY_SET } from '../../src/auth/access-token-verifier.js';
 import { configureApp } from '../../src/app.setup.js';
 import { parseEnv } from '../../src/config/env.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import { RedisThrottlerStorage } from '../../src/throttling/redis-throttler.storage.js';
 import { FakeDataSource } from './fake-data-source.js';
+import { TEST_ISSUER, testKeySet } from './tokens.js';
 
 export interface TestAppOptions {
   /** Environment overrides on top of a minimal valid test environment. */
@@ -23,11 +27,16 @@ export interface TestAppOptions {
    * by accident; `'real'` keeps the data source built from `DATABASE_URL` (integration tests).
    */
   readonly database?: FakeDataSource | 'real';
+  /**
+   * Keys that access tokens are verified with. Defaults to the local test key of
+   * `support/tokens.ts`; `'remote'` keeps the JWKS fetched from `AUTH_JWKS_URL`.
+   */
+  readonly keySet?: JWTVerifyGetKey | 'remote';
   /** Throttler storage; defaults to the library's in-memory implementation. */
   readonly throttlerStorage?: ThrottlerStorage;
   /** Extra modules, typically exposing test-only controllers. */
   readonly imports?: readonly Type[];
-  /** Receives every log line as a parsed JSON object. */
+  /** Receives every log line (requests and Nest loggers) as a parsed JSON object. */
   readonly logs?: Record<string, unknown>[];
   /** Runs before `app.init()`, for setup that registers routes (Swagger UI). */
   readonly beforeInit?: (app: NestExpressApplication) => void;
@@ -44,6 +53,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestE
     // Never contacted: both clients are lazy, and tests replace them or never issue commands.
     DATABASE_URL: 'postgres://safetyboard_app@127.0.0.1:5439/safetyboard',
     REDIS_URL: 'redis://127.0.0.1:6390',
+    AUTH_ISSUER: TEST_ISSUER,
     ...options.env,
   });
 
@@ -66,6 +76,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestE
   })
     .overrideProvider(RedisThrottlerStorage)
     .useValue(options.throttlerStorage ?? new ThrottlerStorageService());
+  if (options.keySet !== 'remote') {
+    builder = builder.overrideProvider(ACCESS_TOKEN_KEY_SET).useValue(options.keySet ?? testKeySet);
+  }
   if (options.redis) {
     builder = builder.overrideProvider(REDIS_CLIENT).useValue(options.redis);
   }
@@ -81,6 +94,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestE
     bodyParser: false,
     logger: false,
   });
+  // As in main.ts: Nest `Logger` instances (guards, filters, services) write through pino.
+  if (options.logs) app.useLogger(app.get(Logger));
   configureApp(app, config);
   options.beforeInit?.(app);
   await app.init();

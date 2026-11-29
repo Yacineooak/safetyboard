@@ -47,7 +47,7 @@ The expected shape is many small and medium tenants on one schema that evolves q
 
 ### How the API uses it
 
-- The authentication guard (M4) records the token's `tenant_id` claim on the request. Nothing a client sends can set it: there is no tenant header or parameter.
+- The authentication guard records the token's `tenant_id` claim on the request ([ADR-0005](0005-api-authentication-and-authorization.md)). Nothing a client sends can set it: there is no tenant header or parameter.
 - A global interceptor (`TenantTransactionInterceptor`) opens the transaction, sets the tenant and commits before the response is sent. A handler that throws rolls everything back. If no connection or transaction can be obtained, the request gets a `503` problem.
 - Repositories come from the request-scoped `TenantContext`, whose entity manager is the request's transaction. Used outside a tenant transaction, it throws, and the request fails with a 500.
 - Background jobs (M7) call `TenantTransactions.run(tenantId, work)` with the tenant from the job payload: the same code path, without HTTP.

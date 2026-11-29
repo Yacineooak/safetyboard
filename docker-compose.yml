@@ -181,6 +181,9 @@ services:
       LOG_LEVEL: info
       DATABASE_URL: postgres://safetyboard_app:${SAFETYBOARD_APP_PASSWORD:-demo-only-app}@postgres:5432/safetyboard
       REDIS_URL: redis://default:${REDIS_PASSWORD:-demo-only-redis}@redis:6379/0
+      # Tokens carry the browser-facing issuer; the signing keys come over the compose network.
+      AUTH_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/safetyboard
+      AUTH_JWKS_URL: http://keycloak:8080/realms/safetyboard/protocol/openid-connect/certs
     ports:
       - 127.0.0.1:${API_HOST_PORT:-4000}:4000
     depends_on:

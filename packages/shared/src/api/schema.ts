@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+  '/api/v1/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The authenticated caller, as the API sees them */
+    get: operations['meGet'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/health/live': {
     parameters: {
       query?: never;
@@ -42,6 +59,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    Me: {
+      /** @description Keycloak user id, the `sub` claim of the token. */
+      sub: string;
+      /**
+       * Format: uuid
+       * @description Tenant every request of this caller runs in.
+       */
+      tenant_id: string;
+      /** @description Application roles from the token. */
+      roles: ('admin' | 'manager' | 'reporter' | 'viewer')[];
+    };
     Liveness: {
       /** @enum {string} */
       status: 'ok';
@@ -100,6 +128,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  meGet: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The verified identity of the caller. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      /** @description Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Too many requests. Retry-After gives the wait in seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+    };
+  };
   healthLive: {
     parameters: {
       query?: never;
@@ -156,7 +240,7 @@ export interface operations {
           'application/problem+json': components['schemas']['ProblemDetails'];
         };
       };
-      /** @description Service unavailable */
+      /** @description Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable. */
       503: {
         headers: {
           [name: string]: unknown;

@@ -5,12 +5,14 @@ import { Redis } from 'ioredis';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Authenticated, Public } from '../src/auth/access-policy.js';
 import { ProblemException } from '../src/common/problem/problem.exception.js';
 import { createRedisClient } from '../src/redis/redis.module.js';
 import { RedisThrottlerStorage } from '../src/throttling/redis-throttler.storage.js';
 import { FakeDataSource } from './support/fake-data-source.js';
 import { REDIS_IMAGE } from './support/images.js';
 import { createTestApp } from './support/test-app.js';
+import { bearer } from './support/tokens.js';
 
 let container: StartedRedisContainer;
 let redis: Redis;
@@ -36,7 +38,14 @@ const MINUTE = 60_000;
 @Controller('test-throttle-redis')
 class ThrottledRedisController {
   @Get()
+  @Public()
   ping() {
+    return { ok: true };
+  }
+
+  @Get('user')
+  @Authenticated()
+  user() {
     return { ok: true };
   }
 }
@@ -140,7 +149,11 @@ describe('API against a real Redis', () => {
   beforeAll(async () => {
     await redis.flushdb();
     app = await createTestApp({
-      env: { REDIS_URL: container.getConnectionUrl(), RATE_LIMIT_MAX_REQUESTS: '2' },
+      env: {
+        REDIS_URL: container.getConnectionUrl(),
+        RATE_LIMIT_IP_MAX_REQUESTS: '3',
+        RATE_LIMIT_USER_MAX_REQUESTS: '2',
+      },
       throttlerStorage: storage,
       // This suite is about Redis; PostgreSQL readiness has its own integration suite.
       database: new FakeDataSource(),
@@ -157,19 +170,42 @@ describe('API against a real Redis', () => {
     expect(response.body).toMatchObject({ status: 'ok', info: { redis: { status: 'up' } } });
   });
 
-  it('enforces the limit through the shared Redis counter', async () => {
+  it('enforces the per-IP limit through the shared Redis counter', async () => {
     const http = request(app.getHttpServer());
 
-    await http.get('/api/v1/test-throttle-redis').expect(200);
-    await http.get('/api/v1/test-throttle-redis').expect(200);
+    for (let i = 0; i < 3; i += 1) await http.get('/api/v1/test-throttle-redis').expect(200);
     await http.get('/api/v1/test-throttle-redis').expect(429);
 
     const keys = await redis.keys('safetyboard:throttle:*');
     expect(keys).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/^safetyboard:throttle:\{default:.+\}:hits$/),
-        expect.stringMatching(/^safetyboard:throttle:\{default:.+\}:block$/),
+        expect.stringMatching(/^safetyboard:throttle:\{ip:[0-9a-f]{64}\}:hits$/),
+        expect.stringMatching(/^safetyboard:throttle:\{ip:[0-9a-f]{64}\}:block$/),
       ]),
     );
+    expect(keys.some((key) => key.includes('{user:'))).toBe(false);
+  });
+
+  it('enforces the per-user limit, with hashed keys that hold no user id', async () => {
+    const http = request(app.getHttpServer());
+    const sub = '55c3b478-763e-492a-ac82-35c7a7358c25';
+    const token = await bearer({ sub });
+
+    await http.get('/api/v1/test-throttle-redis/user').set('Authorization', token).expect(200);
+    await http.get('/api/v1/test-throttle-redis/user').set('Authorization', token).expect(200);
+    const limited = await http
+      .get('/api/v1/test-throttle-redis/user')
+      .set('Authorization', token)
+      .expect(429);
+
+    expect(limited.headers['retry-after-user']).toBeDefined();
+    const keys = await redis.keys('safetyboard:throttle:*');
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^safetyboard:throttle:\{user:[0-9a-f]{64}\}:block$/),
+        expect.stringMatching(/^safetyboard:throttle:\{ip:[0-9a-f]{64}\}:hits$/),
+      ]),
+    );
+    expect(keys.join('\n')).not.toContain(sub);
   });
 });

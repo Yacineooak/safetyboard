@@ -48,11 +48,18 @@ Unknown properties are rejected rather than ignored.
 
 ## unauthorized
 
-`401`. The request needs authentication and none, or an invalid one, was provided.
+`401`. The route needs a bearer access token (`Authorization: Bearer <token>`), and none was sent, or the token is not valid for this API. Tokens are read from that header only, never from a query string or a cookie.
+
+The response carries an [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) challenge:
+
+- no token: `WWW-Authenticate: Bearer realm="safetyboard"`;
+- an invalid token: `Bearer realm="safetyboard", error="invalid_token", error_description="..."`.
+
+`detail` says whether the token has expired, is not valid yet, or is otherwise not valid for this API. The precise reason, such as a wrong audience, issuer, signature or tenant claim, is logged with the request id and not returned.
 
 ## forbidden
 
-`403`. The caller is authenticated but their role does not allow the action.
+`403`. The caller is authenticated, but their roles do not grant the action in the role matrix ([ADR-0005](../adr/0005-api-authentication-and-authorization.md)). It is also the answer for conditional permissions that fail on the resource, for example a reporter editing someone else's incident.
 
 ## not-found
 
@@ -94,4 +101,7 @@ degrading silently:
 
 - when the shared rate-limit store is down, so requests never go through unthrottled;
 - when no database connection or transaction can be obtained for a request, so nothing runs
-  outside its tenant transaction.
+  outside its tenant transaction;
+- when the token issuer's signing keys (JWKS) cannot be fetched, so no token can be verified.
+  The `detail` is "Authentication is temporarily unavailable." The token may be valid, so
+  clients should retry rather than sign the user out.

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ConfigError, parseDatabaseAdminEnv, parseEnv } from './env.js';
 
+const ISSUER = 'http://localhost:8080/realms/safetyboard';
+
 const minimal = {
   DATABASE_URL: 'postgres://safetyboard_app:pw@localhost:5433/safetyboard',
   REDIS_URL: 'redis://default:pw@localhost:6379/0',
+  AUTH_ISSUER: ISSUER,
 };
 
 function issuesOf(
@@ -29,7 +32,24 @@ describe('parseEnv', () => {
       database: { url: minimal.DATABASE_URL, poolMax: 10, statementTimeoutMs: 10_000 },
       redis: { url: minimal.REDIS_URL },
       http: { trustProxy: false, bodyLimit: '100kb' },
-      rateLimit: { windowSeconds: 60, maxRequests: 300 },
+      rateLimit: { windowSeconds: 60, ipMaxRequests: 300, userMaxRequests: 120 },
+      auth: {
+        issuer: ISSUER,
+        audience: 'safetyboard-api',
+        jwksUrl: `${ISSUER}/protocol/openid-connect/certs`,
+        clockToleranceSeconds: 5,
+      },
+    });
+  });
+
+  it('fetches signing keys from AUTH_JWKS_URL when set (back-channel host)', () => {
+    const jwksUrl = 'http://keycloak:8080/realms/safetyboard/protocol/openid-connect/certs';
+    const config = parseEnv({ ...minimal, AUTH_JWKS_URL: jwksUrl, AUTH_AUDIENCE: 'other-api' });
+    expect(config.auth).toEqual({
+      issuer: ISSUER,
+      audience: 'other-api',
+      jwksUrl,
+      clockToleranceSeconds: 5,
     });
   });
 
@@ -39,14 +59,17 @@ describe('parseEnv', () => {
       PORT: '4100',
       LOG_PRETTY: 'true',
       RATE_LIMIT_WINDOW_SECONDS: '10',
-      RATE_LIMIT_MAX_REQUESTS: '5',
+      RATE_LIMIT_IP_MAX_REQUESTS: '5',
+      RATE_LIMIT_USER_MAX_REQUESTS: '3',
+      AUTH_CLOCK_TOLERANCE_SECONDS: '0',
       DATABASE_POOL_MAX: '4',
       DATABASE_STATEMENT_TIMEOUT_MS: '2500',
     });
     expect(config.port).toBe(4100);
     expect(config.database).toMatchObject({ poolMax: 4, statementTimeoutMs: 2500 });
     expect(config.log.pretty).toBe(true);
-    expect(config.rateLimit).toEqual({ windowSeconds: 10, maxRequests: 5 });
+    expect(config.rateLimit).toEqual({ windowSeconds: 10, ipMaxRequests: 5, userMaxRequests: 3 });
+    expect(config.auth.clockToleranceSeconds).toBe(0);
   });
 
   it('treats empty variables as unset', () => {
@@ -62,10 +85,11 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...minimal, TRUST_PROXY: raw }).http.trustProxy).toEqual(expected);
   });
 
-  it('requires DATABASE_URL and REDIS_URL', () => {
+  it('requires DATABASE_URL, REDIS_URL and AUTH_ISSUER', () => {
     expect(issuesOf({})).toEqual([
       expect.stringMatching(/^DATABASE_URL: /),
       expect.stringMatching(/^REDIS_URL: /),
+      expect.stringMatching(/^AUTH_ISSUER: /),
     ]);
   });
 
@@ -85,6 +109,11 @@ describe('parseEnv', () => {
     ['DATABASE_URL', 'mysql://localhost/safetyboard'],
     ['DATABASE_POOL_MAX', '0'],
     ['DATABASE_STATEMENT_TIMEOUT_MS', '10'],
+    ['RATE_LIMIT_USER_MAX_REQUESTS', '0'],
+    ['AUTH_ISSUER', 'keycloak/realms/safetyboard'],
+    ['AUTH_ISSUER', 'ftp://keycloak/realms/safetyboard'],
+    ['AUTH_JWKS_URL', 'file:///etc/jwks.json'],
+    ['AUTH_CLOCK_TOLERANCE_SECONDS', '120'],
   ])('rejects %s=%j', (name, value) => {
     expect(issuesOf({ ...minimal, [name]: value })).toEqual([
       expect.stringMatching(new RegExp(`^${name}: `)),
@@ -92,7 +121,7 @@ describe('parseEnv', () => {
   });
 
   it('reports every invalid variable at once', () => {
-    expect(issuesOf({ PORT: '0', LOG_LEVEL: 'loud' })).toHaveLength(4);
+    expect(issuesOf({ PORT: '0', LOG_LEVEL: 'loud' })).toHaveLength(5);
   });
 
   it('never echoes values, which may be secrets, in error messages', () => {

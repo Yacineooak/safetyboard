@@ -8,6 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Authentication and authorization (M4):
+  - Keycloak access tokens are verified with `jose` against the realm's JWKS: an RS256 signature, `iss`, `aud` including `safetyboard-api`, a required `exp`, and `nbf`, with 5 seconds of clock tolerance. Only `typ: Bearer` tokens are accepted, which excludes ID and refresh tokens. The token must carry a UUID `tenant_id`, and `roles` is filtered to the application roles.
+  - The key set is fetched over the back-channel (`AUTH_JWKS_URL`, `http://keycloak:8080` in compose), while the issuer stays `http://localhost:8080/realms/safetyboard`. Keys are cached for 10 minutes, and an unknown `kid` triggers a refetch at most every 30 seconds. An unreachable key set answers `503`, not `401`.
+  - Global guards in a fixed order: authentication (records the principal and calls `setRequestTenant`), rate limiting, then authorization. Missing or invalid tokens get `401` with an RFC 6750 `WWW-Authenticate` challenge; insufficient roles get `403`.
+  - Deny by default: every route declares `@Public()`, `@Authenticated()` or `@RequireCapability(...)`, and the API refuses to start if one does not. A typed `@CurrentUser()` decorator injects the principal.
+  - The role matrix as data in `@safetyboard/shared` (`ROLE_MATRIX`, `mayAttempt`, `capabilitiesOf`), with the resource rules for its conditional cells (`canEditIncident`, `canCompleteAction`).
+  - `GET /api/v1/me` returns the caller's `sub`, tenant and roles.
+  - Rate limits per IP for every request and per user (`tenant_id:sub`) for authenticated ones (`RATE_LIMIT_IP_MAX_REQUESTS`, `RATE_LIMIT_USER_MAX_REQUESTS`), each one budget across all routes. `429` responses carry a standard `Retry-After`. `TRUST_PROXY` is documented for the BFF.
+  - OpenAPI: a `bearer` security scheme, with `401`, `403` and `503` problem responses on protected operations.
+  - Tests:
+    - every rejection reason, using keys generated locally;
+    - every cell of the role matrix over HTTP;
+    - both rate limits and the guard order;
+    - a Testcontainers suite against the compose Keycloak image and realm, with Authorization Code + PKCE sign-ins.
+  - `pnpm stack:verify` signs every demo user in, checks `GET /api/v1/me`, and checks that ID tokens, refresh tokens, master-realm tokens and edited tokens are rejected.
+  - ADR-0005: API authentication and authorization.
 - Database, row-level security and tenancy (M3):
   - TypeORM 1.1 migrations for every table: tenants, users, sites, incidents, corrective actions, attachments, audit log, daily KPIs and idempotency keys. They add check constraints for the shared vocabulary and workflow invariants, tenant-leading indexes, and composite foreign keys that include `tenant_id`.
   - Row-level security enabled and forced on every table, with one policy on `current_setting('app.tenant_id', true)`. The runtime role `safetyboard_app` gets row privileges only: no TRUNCATE, REFERENCES or DDL.
@@ -59,3 +75,7 @@ All notable changes to this project are documented here. The format follows
 
 - The Keycloak demo users have fixed ids in the realm export, so tokens' `sub` matches the seeded `users.keycloak_sub`. Run `docker compose down -v` once to re-import the realm.
 - `pnpm dev` also starts PostgreSQL, runs the migrations and the seed, and adds new variables from `apps/api/.env.example` to an existing `apps/api/.env`.
+- `pnpm dev` also starts Keycloak, whose keys the API needs to verify tokens.
+- `RATE_LIMIT_MAX_REQUESTS` is now `RATE_LIMIT_IP_MAX_REQUESTS`. The per-IP limit is one budget across all routes, as documented; the library default had counted each route separately.
+- `AUTH_ISSUER` is a new required API variable (`pnpm dev` adds it to `apps/api/.env`).
+- The tenancy HTTP tests authenticate with signed access tokens instead of a test-only tenant header.

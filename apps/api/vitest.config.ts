@@ -28,6 +28,7 @@ export default defineConfig({
         branches: 80,
         statements: 80,
         'src/tenancy/**': { lines: 90, functions: 90, branches: 90, statements: 90 },
+        'src/auth/**': { lines: 90, functions: 90, branches: 90, statements: 90 },
       },
     },
   },

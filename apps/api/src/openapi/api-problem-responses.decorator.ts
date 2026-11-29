@@ -6,8 +6,8 @@ export const PROBLEM_SCHEMA_NAME = 'ProblemDetails';
 
 const DESCRIPTIONS: Readonly<Record<number, string>> = {
   400: 'The request is invalid (validation-error, malformed-request or bad-request).',
-  401: PROBLEM_TYPES.unauthorized.title,
-  403: PROBLEM_TYPES.forbidden.title,
+  401: `${PROBLEM_TYPES.unauthorized.title}: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason.`,
+  403: `${PROBLEM_TYPES.forbidden.title}: the caller's roles do not grant this action.`,
   404: PROBLEM_TYPES['not-found'].title,
   409: PROBLEM_TYPES.conflict.title,
   413: PROBLEM_TYPES['payload-too-large'].title,
@@ -15,7 +15,7 @@ const DESCRIPTIONS: Readonly<Record<number, string>> = {
   422: PROBLEM_TYPES['unprocessable-content'].title,
   429: `${PROBLEM_TYPES['rate-limited'].title}. Retry-After gives the wait in seconds.`,
   500: PROBLEM_TYPES['internal-error'].title,
-  503: PROBLEM_TYPES['service-unavailable'].title,
+  503: `${PROBLEM_TYPES['service-unavailable'].title}: a dependency (database, rate-limit store or token issuer) is unreachable.`,
 };
 
 /** Documents RFC 9457 error responses (`application/problem+json`) for the given statuses. */

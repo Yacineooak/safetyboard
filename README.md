@@ -7,9 +7,10 @@ A multi-tenant web application for reporting safety incidents and tracking corre
 > - the monorepo toolchain and CI (milestone M0);
 > - the local Docker stack with Keycloak, PostgreSQL, Redis, S3 storage and Mailpit (M1);
 > - the API foundation (M2): validated configuration, structured JSON logs with request ids, RFC 9457 errors, health checks, Redis-backed rate limiting, and an OpenAPI contract with a generated typed client;
-> - the database layer (M3): migrations for every table, tenant isolation enforced by PostgreSQL row-level security, one tenant-scoped transaction per request, a seed with two demo tenants, and a Testcontainers isolation suite.
+> - the database layer (M3): migrations for every table, tenant isolation enforced by PostgreSQL row-level security, one tenant-scoped transaction per request, a seed with two demo tenants, and a Testcontainers isolation suite;
+> - authentication and authorization (M4): Keycloak access tokens verified against a cached JWKS, the tenant taken from the token only, deny-by-default access policies on every route, the role matrix with a test for every cell, and rate limits per IP and per user.
 >
-> Authentication, domain features and UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> Domain features and UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 
@@ -45,7 +46,7 @@ CREATE POLICY tenant_isolation ON incidents
   WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
 ```
 
-- **Per-request tenant.** The API wraps each authenticated request in one transaction that first runs `SELECT set_config('app.tenant_id', $1, true)`, with the tenant from the verified token (token validation lands in M4). The setting is transaction-local, so it cannot leak to the next request on a pooled connection.
+- **Per-request tenant.** The API wraps each authenticated request in one transaction that first runs `SELECT set_config('app.tenant_id', $1, true)`, with the tenant from the verified token's `tenant_id` claim ([ADR-0005](docs/adr/0005-api-authentication-and-authorization.md)). The setting is transaction-local, so it cannot leak to the next request on a pooled connection.
 - **No tenant, no rows.** Without the setting, every table looks empty and writes are rejected.
 - **A runtime role that cannot bypass it.** `safetyboard_app` owns no tables, is neither a superuser nor `BYPASSRLS`, and has no TRUNCATE (which ignores policies).
 - **No cross-tenant references.** Foreign keys include `tenant_id`, so a row cannot point at another tenant's row.
@@ -95,6 +96,7 @@ docs             Local development guide, API problem types and architecture dec
 - [ADR-0002: RustFS instead of MinIO for local S3 storage](docs/adr/0002-object-storage-rustfs.md)
 - [ADR-0003: OpenAPI 3.0.3, generated from Zod schemas](docs/adr/0003-openapi-3.0-from-zod.md)
 - [ADR-0004: Tenant isolation with PostgreSQL row-level security](docs/adr/0004-tenant-isolation-postgres-rls.md)
+- [ADR-0005: API authentication and authorization](docs/adr/0005-api-authentication-and-authorization.md)
 
 ## License
 

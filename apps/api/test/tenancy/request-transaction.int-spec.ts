@@ -7,12 +7,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { migrate, seed } from '../../src/db/admin.js';
 import { startPostgres, withClient, type PostgresFixture } from '../support/postgres.js';
-import { TEST_TENANT_HEADER, TenancyProbeModule } from '../support/tenancy-probe.js';
+import { asTenant, TenancyProbeModule } from '../support/tenancy-probe.js';
 import { createTestApp } from '../support/test-app.js';
+import { bearer } from '../support/tokens.js';
 
 /*
- * The request path end to end against PostgreSQL as safetyboard_app: guard → tenant
- * transaction interceptor → request-scoped TenantContext → repository → RLS.
+ * The request path end to end against PostgreSQL as safetyboard_app: access token →
+ * authentication guard → tenant transaction interceptor → request-scoped TenantContext →
+ * repository → RLS.
  */
 
 const ALDER = '8c670997-b241-4217-b1b9-0f25fffe5ec1';
@@ -23,10 +25,10 @@ let app: NestExpressApplication;
 let birchSite: string;
 
 const http = () => request(app.getHttpServer());
-const get = (path: string, tenant?: string) => {
-  const call = http().get(`/api/v1/test-tenancy${path}`);
-  return tenant === undefined ? call : call.set(TEST_TENANT_HEADER, tenant);
-};
+const auth: Record<string, string> = {};
+const as = (tenant: string) => auth[tenant] ?? '';
+const get = (path: string, tenant: string) =>
+  http().get(`/api/v1/test-tenancy${path}`).set('Authorization', as(tenant));
 
 async function siteNamed(name: string): Promise<{ tenant_id: string } | undefined> {
   return withClient(db.superuserUrl, async (client) => {
@@ -49,6 +51,8 @@ beforeAll(async () => {
     );
     return result.rows[0]?.id ?? '';
   });
+  auth[ALDER] = await asTenant(ALDER);
+  auth[BIRCH] = await asTenant(BIRCH);
   app = await createTestApp({
     database: 'real',
     env: { DATABASE_URL: db.appUrl, DATABASE_POOL_MAX: '3' },
@@ -106,7 +110,7 @@ describe('requests against PostgreSQL', () => {
   it('commit writes made by a successful request', async () => {
     const created = await http()
       .post('/api/v1/test-tenancy/sites')
-      .set(TEST_TENANT_HEADER, ALDER)
+      .set('Authorization', as(ALDER))
       .send({ name: 'Paint Shop' })
       .expect(201);
 
@@ -117,7 +121,7 @@ describe('requests against PostgreSQL', () => {
   it('roll back every write when the handler fails afterwards', async () => {
     await http()
       .post('/api/v1/test-tenancy/sites')
-      .set(TEST_TENANT_HEADER, ALDER)
+      .set('Authorization', as(ALDER))
       .send({ name: 'Rolled Back Annex', failAfterWrite: true })
       .expect(409);
 
@@ -127,7 +131,7 @@ describe('requests against PostgreSQL', () => {
   it('cannot write into another tenant, and the failure reveals nothing', async () => {
     const response = await http()
       .post('/api/v1/test-tenancy/sites')
-      .set(TEST_TENANT_HEADER, ALDER)
+      .set('Authorization', as(ALDER))
       .send({ name: 'Smuggled Yard', tenantId: BIRCH })
       .expect(500);
 
@@ -139,7 +143,7 @@ describe('requests against PostgreSQL', () => {
   it("delete nothing when targeting another tenant's row", async () => {
     await http()
       .delete(`/api/v1/test-tenancy/sites/${birchSite}`)
-      .set(TEST_TENANT_HEADER, ALDER)
+      .set('Authorization', as(ALDER))
       .expect(200, { affected: 0 });
     await get(`/sites/${birchSite}`, BIRCH).expect(200);
   });
@@ -169,8 +173,20 @@ describe('requests against PostgreSQL', () => {
   });
 
   it('refuse tenant data access for a request without a tenant', async () => {
-    const response = await get('/sites').expect(500);
+    const response = await http().get('/api/v1/test-tenancy/public-sites').expect(500);
     expect(problemDetailsSchema.parse(response.body).type).toBe(problemTypeUri('internal-error'));
+  });
+
+  it.each([
+    ['no tenant claim', null],
+    ['a tenant slug', 'alder-works'],
+    ['an injection attempt', `${ALDER}' OR '1'='1`],
+  ])('reject a token carrying %s with 401', async (_label, tenantId) => {
+    const response = await http()
+      .get('/api/v1/test-tenancy/sites')
+      .set('Authorization', await bearer({ tenantId, roles: ['admin'] }))
+      .expect(401);
+    expect(problemDetailsSchema.parse(response.body).type).toBe(problemTypeUri('unauthorized'));
   });
 });
 

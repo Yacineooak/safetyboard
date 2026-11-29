@@ -16,12 +16,13 @@ if (output === undefined) {
   process.exit(2);
 }
 
-// Both clients connect lazily, so these addresses are never contacted.
+// The clients and the key set connect lazily, so these addresses are never contacted.
 const config = parseEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
   DATABASE_URL: 'postgres://127.0.0.1:5432/safetyboard',
   REDIS_URL: 'redis://127.0.0.1:6379',
+  AUTH_ISSUER: 'http://127.0.0.1:8080/realms/safetyboard',
 });
 const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
   logger: false,
