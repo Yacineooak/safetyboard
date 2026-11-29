@@ -5,6 +5,7 @@ import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { ApiProblemResponses } from '../openapi/api-problem-responses.decorator.js';
 import { livenessSchema, readinessSchema, type Liveness } from './health.schemas.js';
+import { PostgresHealthIndicator } from './postgres.health.js';
 import { RedisHealthIndicator } from './redis.health.js';
 
 // Probes run every few seconds from orchestrators and must never be rate limited.
@@ -16,6 +17,7 @@ export class HealthController {
   constructor(
     private readonly health: HealthCheckService,
     private readonly redis: RedisHealthIndicator,
+    private readonly postgres: PostgresHealthIndicator,
   ) {}
 
   @Get('live')
@@ -30,6 +32,9 @@ export class HealthController {
   @ApiOkResponse({ description: 'All dependencies are up.', standardSchema: readinessSchema })
   @ApiProblemResponses(503)
   ready(): Promise<HealthCheckResult> {
-    return this.health.check([() => this.redis.check('redis')]);
+    return this.health.check([
+      () => this.redis.check('redis'),
+      () => this.postgres.check('postgres'),
+    ]);
   }
 }

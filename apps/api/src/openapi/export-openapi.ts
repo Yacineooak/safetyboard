@@ -1,4 +1,4 @@
-// Writes the OpenAPI document to a file without starting the server or touching Redis.
+// Writes the OpenAPI document to a file without starting the server or touching Redis/Postgres.
 // Usage: node dist/openapi/export-openapi.js <output.json>   (see `pnpm openapi:generate`)
 import { writeFile } from 'node:fs/promises';
 
@@ -16,10 +16,11 @@ if (output === undefined) {
   process.exit(2);
 }
 
-// The client is lazy, so this address is never contacted.
+// Both clients connect lazily, so these addresses are never contacted.
 const config = parseEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
+  DATABASE_URL: 'postgres://127.0.0.1:5432/safetyboard',
   REDIS_URL: 'redis://127.0.0.1:6379',
 });
 const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {

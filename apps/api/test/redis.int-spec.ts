@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ProblemException } from '../src/common/problem/problem.exception.js';
 import { createRedisClient } from '../src/redis/redis.module.js';
 import { RedisThrottlerStorage } from '../src/throttling/redis-throttler.storage.js';
+import { FakeDataSource } from './support/fake-data-source.js';
 import { REDIS_IMAGE } from './support/images.js';
 import { createTestApp } from './support/test-app.js';
 
@@ -141,6 +142,8 @@ describe('API against a real Redis', () => {
     app = await createTestApp({
       env: { REDIS_URL: container.getConnectionUrl(), RATE_LIMIT_MAX_REQUESTS: '2' },
       throttlerStorage: storage,
+      // This suite is about Redis; PostgreSQL readiness has its own integration suite.
+      database: new FakeDataSource(),
       imports: [ThrottledRedisModule],
     });
   });

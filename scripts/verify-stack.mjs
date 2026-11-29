@@ -1,6 +1,7 @@
 // Verifies the running local stack (`docker compose up -d --wait`) end to end:
 // container health, the imported Keycloak realm and the claims in issued tokens, database
-// roles, buckets and every HTTP endpoint. Plain Node 24, no dependencies.
+// roles, schema, seed and row-level security, buckets and every HTTP endpoint.
+// Plain Node 24, no dependencies.
 // Usage: pnpm stack:verify   (exit code 1 if any check fails)
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -80,12 +81,14 @@ for (const name of ['postgres', 'redis', 'keycloak', 'storage', 'mailpit', 'api'
     s ? `${s.State}/${s.Health}` : 'missing',
   );
 }
-const init = byName.get('storage-init');
-check(
-  'storage-init completed with exit code 0',
-  init?.State === 'exited' && init.ExitCode === 0,
-  init ? `${init.State}, exit ${init.ExitCode}` : 'missing',
-);
+for (const name of ['db-init', 'storage-init']) {
+  const init = byName.get(name);
+  check(
+    `${name} completed with exit code 0`,
+    init?.State === 'exited' && init.ExitCode === 0,
+    init ? `${init.State}, exit ${init.ExitCode}` : 'missing',
+  );
+}
 
 // ---------------------------------------------------------------------------------------
 section('Keycloak realm');
@@ -243,22 +246,52 @@ check(
 
 // ---------------------------------------------------------------------------------------
 section('PostgreSQL roles');
-const roleRows = compose(
-  'exec',
-  '-T',
-  'postgres',
-  'psql',
-  '-U',
-  'postgres',
-  '-tA',
-  '-F',
-  ',',
-  '-c',
+// psql inside the postgres container. As `postgres` (superuser, bypasses RLS) to inspect, or
+// as one of the application roles over TCP with its password, to test what that role can do.
+function psql(sql, { as = 'postgres' } = {}) {
+  const password = {
+    safetyboard_app: setting('SAFETYBOARD_APP_PASSWORD', 'demo-only-app'),
+    safetyboard_owner: setting('SAFETYBOARD_OWNER_PASSWORD', 'demo-only-owner'),
+  }[as];
+  const login = password ? ['-e', `PGPASSWORD=${password}`] : [];
+  const host = password ? ['-h', '127.0.0.1'] : [];
+  return compose(
+    'exec',
+    '-T',
+    ...login,
+    'postgres',
+    'psql',
+    ...host,
+    '-U',
+    as,
+    '-d',
+    'safetyboard',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-tA',
+    '-F',
+    ',',
+    '-c',
+    sql,
+  )
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split(','));
+}
+// The error psql printed, or '' if the statement succeeded.
+function psqlError(sql, options) {
+  try {
+    psql(sql, options);
+    return '';
+  } catch (error) {
+    return String(error.stderr);
+  }
+}
+
+const roleRows = psql(
   "select rolname, rolsuper, rolbypassrls, rolcreaterole from pg_roles where rolname in ('safetyboard_owner','safetyboard_app') order by 1",
-)
-  .trim()
-  .split('\n')
-  .map((line) => line.split(','));
+);
 check('safetyboard_owner and safetyboard_app exist', roleRows.length === 2);
 for (const [name, superuser, bypassRls, createRole] of roleRows) {
   check(
@@ -266,30 +299,84 @@ for (const [name, superuser, bypassRls, createRole] of roleRows) {
     superuser === 'f' && bypassRls === 'f' && createRole === 'f',
   );
 }
-let createDenied = false;
-try {
-  compose(
-    'exec',
-    '-T',
-    '-e',
-    `PGPASSWORD=${setting('SAFETYBOARD_APP_PASSWORD', 'demo-only-app')}`,
-    'postgres',
-    'psql',
-    '-h',
-    '127.0.0.1',
-    '-U',
-    'safetyboard_app',
-    '-d',
-    'safetyboard',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-c',
-    'create table verify_probe(id int)',
-  );
-} catch (error) {
-  createDenied = String(error.stderr).includes('permission denied for schema public');
-}
-check('safetyboard_app cannot create objects in the application schema', createDenied);
+check(
+  'safetyboard_app cannot create objects in the application schema',
+  psqlError('create table verify_probe(id int)', { as: 'safetyboard_app' }).includes(
+    'permission denied for schema public',
+  ),
+);
+
+// ---------------------------------------------------------------------------------------
+section('Database schema and tenant isolation');
+const migrations = psql('select name from schema_migrations order by id').map(([name]) => name);
+check(
+  'migrations have been applied (db-init)',
+  migrations.length > 0,
+  migrations.join(', ') || 'none',
+);
+const tables = psql(
+  `select c.relname, c.relrowsecurity, c.relforcerowsecurity,
+          (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'
+    order by 1`,
+);
+const unprotected = tables
+  .filter(([, enabled, forced, policies]) => enabled !== 't' || forced !== 't' || policies === '0')
+  .map(([name]) => name);
+check(
+  `row-level security is enabled, forced and has a policy on all ${tables.length} tables`,
+  tables.length > 0 && unprotected.length === 0,
+  unprotected.join(', '),
+);
+
+const seededTenants = psql('select id from tenants order by id').map(([id]) => id);
+check(
+  'the seed created exactly the two realm tenants',
+  JSON.stringify(seededTenants) === JSON.stringify([...tenants.keys()].sort()),
+  seededTenants.join(', '),
+);
+const seededUsers = new Map(
+  psql('select keycloak_sub, tenant_id, role from users').map(([sub, tenant, role]) => [
+    sub,
+    `${tenant}/${role}`,
+  ]),
+);
+const unlinked = users
+  .filter((user) => {
+    const realmUser = expected.find((e) => e.username === user.username);
+    return (
+      seededUsers.get(user.id) !==
+      `${realmUser?.attributes.tenant_id[0]}/${realmUser?.realmRoles[0]}`
+    );
+  })
+  .map((user) => user.username);
+check(
+  "every Keycloak user has a seeded row with the token's sub, tenant and role",
+  users.length > 0 && unlinked.length === 0,
+  unlinked.join(', '),
+);
+
+const [firstTenant] = [...tenants.keys()];
+const [withoutTenant] = psql('select count(*) from incidents', { as: 'safetyboard_app' });
+check('safetyboard_app sees no rows without a tenant', withoutTenant?.[0] === '0', withoutTenant);
+// One -c string is one implicit transaction, so the transaction-local setting covers both.
+const scoped = psql(
+  `select set_config('app.tenant_id', '${firstTenant}', true);
+   select count(distinct tenant_id), min(tenant_id::text), count(*) from incidents`,
+  { as: 'safetyboard_app' },
+).at(-1);
+check(
+  'safetyboard_app sees only the tenant set for its transaction',
+  scoped?.[0] === '1' && scoped[1] === firstTenant && Number(scoped[2]) > 0,
+  JSON.stringify(scoped),
+);
+check(
+  'safetyboard_app cannot disable row-level security',
+  psqlError('alter table incidents disable row level security', {
+    as: 'safetyboard_app',
+  }).includes('must be owner of table incidents'),
+);
 
 // ---------------------------------------------------------------------------------------
 section('Object storage');
@@ -350,8 +437,10 @@ check(
 );
 const ready = await http(`${API}/api/v1/health/ready`);
 check(
-  'API readiness reports Redis up',
-  ready.status === 200 && ready.json?.info?.redis?.status === 'up',
+  'API readiness reports Redis and PostgreSQL up',
+  ready.status === 200 &&
+    ready.json?.info?.redis?.status === 'up' &&
+    ready.json?.info?.postgres?.status === 'up',
   `${ready.status} ${ready.text}`,
 );
 const missing = await http(`${API}/api/v1/verify-stack-missing`, {

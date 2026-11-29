@@ -1,15 +1,38 @@
 // Runs before `pnpm dev`: makes sure the API can start with hot reload. It creates
-// apps/api/.env from the demo-only example if missing, and starts the compose Redis service.
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync } from 'node:fs';
+// apps/api/.env from the demo-only example (or adds variables the example gained since), starts
+// the compose PostgreSQL and Redis services, then applies migrations and the demo seed.
+import { execFileSync, execSync } from 'node:child_process';
+import { appendFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const envFile = path.join(root, 'apps/api/.env');
+const exampleFile = path.join(root, 'apps/api/.env.example');
+
+/** `KEY=value` lines of a dotenv file, in order. */
+function assignments(file) {
+  return readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line));
+}
 
 if (!existsSync(envFile)) {
-  copyFileSync(path.join(root, 'apps/api/.env.example'), envFile);
+  copyFileSync(exampleFile, envFile);
   console.log('dev-setup: created apps/api/.env from apps/api/.env.example (demo-only values).');
+} else {
+  // Keep every existing value; only add variables that are new in the example.
+  const present = new Set(assignments(envFile).map((line) => line.slice(0, line.indexOf('='))));
+  const missing = assignments(exampleFile).filter(
+    (line) => !present.has(line.slice(0, line.indexOf('='))),
+  );
+  if (missing.length > 0) {
+    appendFileSync(
+      envFile,
+      `\n# Added by dev-setup from .env.example (demo-only values).\n${missing.join('\n')}\n`,
+    );
+    const names = missing.map((line) => line.slice(0, line.indexOf('=')));
+    console.log(`dev-setup: added ${names.join(', ')} to apps/api/.env.`);
+  }
 }
 
 function compose(...args) {
@@ -45,10 +68,16 @@ if (conflicts.length > 0) {
   process.exit(1);
 }
 
-if (!running.includes('redis')) {
-  console.log('dev-setup: starting Redis (docker compose service "redis")...');
-  compose('up', '-d', '--wait', 'redis');
+const needed = ['postgres', 'redis'].filter((service) => !running.includes(service));
+if (needed.length > 0) {
+  console.log(`dev-setup: starting ${needed.join(' and ')} (docker compose)...`);
+  compose('up', '-d', '--wait', ...needed);
+}
+
+// Both commands are idempotent: they apply pending migrations and seed missing demo tenants.
+for (const command of ['pnpm db:migrate', 'pnpm db:seed']) {
+  execSync(command, { cwd: root, stdio: 'inherit' });
 }
 console.log(
-  'dev-setup: Redis is up; starting api (http://localhost:4000) and web (http://localhost:3000).',
+  'dev-setup: PostgreSQL and Redis are up; starting api (http://localhost:4000) and web (http://localhost:3000).',
 );

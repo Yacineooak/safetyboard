@@ -8,6 +8,7 @@
 .github
 .husky
 docs
-.env
-.env.*
-!.env.example
+# Local environment files anywhere in the tree (apps/api/.env holds demo database URLs).
+**/.env
+**/.env.*
+!**/.env.example

@@ -4,18 +4,25 @@ import type { Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorageService, type ThrottlerStorage } from '@nestjs/throttler';
+import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { parseEnv } from '../../src/config/env.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import { RedisThrottlerStorage } from '../../src/throttling/redis-throttler.storage.js';
+import { FakeDataSource } from './fake-data-source.js';
 
 export interface TestAppOptions {
   /** Environment overrides on top of a minimal valid test environment. */
   readonly env?: Readonly<Record<string, string>>;
   /** Stand-in for the ioredis client (only `ping` is used outside the throttler). */
   readonly redis?: { ping(): Promise<'PONG'> };
+  /**
+   * The TypeORM data source. Defaults to a fake that cannot connect, so no test opens a socket
+   * by accident; `'real'` keeps the data source built from `DATABASE_URL` (integration tests).
+   */
+  readonly database?: FakeDataSource | 'real';
   /** Throttler storage; defaults to the library's in-memory implementation. */
   readonly throttlerStorage?: ThrottlerStorage;
   /** Extra modules, typically exposing test-only controllers. */
@@ -34,7 +41,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestE
   const config = parseEnv({
     NODE_ENV: 'test',
     LOG_LEVEL: options.logs ? 'info' : 'silent',
-    // Never contacted: the client is lazy and tests replace it or never issue commands.
+    // Never contacted: both clients are lazy, and tests replace them or never issue commands.
+    DATABASE_URL: 'postgres://safetyboard_app@127.0.0.1:5439/safetyboard',
     REDIS_URL: 'redis://127.0.0.1:6390',
     ...options.env,
   });
@@ -60,6 +68,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestE
     .useValue(options.throttlerStorage ?? new ThrottlerStorageService());
   if (options.redis) {
     builder = builder.overrideProvider(REDIS_CLIENT).useValue(options.redis);
+  }
+  if (options.database !== 'real') {
+    const database =
+      options.database ??
+      new FakeDataSource({ failToConnect: new Error('connect ECONNREFUSED 127.0.0.1:5439') });
+    builder = builder.overrideProvider(getDataSourceToken()).useValue(database);
   }
 
   const moduleRef = await builder.compile();

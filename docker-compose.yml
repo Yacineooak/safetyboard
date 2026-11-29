@@ -150,6 +150,26 @@ services:
       timeout: 3s
       retries: 20
 
+  # One-shot, from the API image: applies migrations and inserts the demo tenants as the
+  # schema owner, then exits 0. Both steps are idempotent. Only this container gets the owner
+  # credentials; the api runs as safetyboard_app.
+  db-init:
+    image: safetyboard-api:local
+    # Built by the api service; never pulled from a registry.
+    pull_policy: never
+    command: [/bin/sh, -c, 'node dist/db/cli/migrate.js && node dist/db/cli/seed.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_OWNER_URL: postgres://safetyboard_owner:${SAFETYBOARD_OWNER_PASSWORD:-demo-only-owner}@postgres:5432/safetyboard
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The image's healthcheck probes the HTTP server, which this container does not run.
+    healthcheck:
+      disable: true
+    restart: 'no'
+    <<: *app-hardening
+
   api:
     build:
       context: .
@@ -159,12 +179,13 @@ services:
       NODE_ENV: production
       PORT: '4000'
       LOG_LEVEL: info
+      DATABASE_URL: postgres://safetyboard_app:${SAFETYBOARD_APP_PASSWORD:-demo-only-app}@postgres:5432/safetyboard
       REDIS_URL: redis://default:${REDIS_PASSWORD:-demo-only-redis}@redis:6379/0
     ports:
       - 127.0.0.1:${API_HOST_PORT:-4000}:4000
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       keycloak:

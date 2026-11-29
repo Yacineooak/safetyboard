@@ -7,8 +7,10 @@ import { ProblemDetailsFilter } from './common/problem/problem-details.filter.js
 import { ProblemValidationPipe } from './common/problem/problem-validation.pipe.js';
 import { ConfigModule } from './config/config.module.js';
 import type { AppConfig } from './config/env.js';
+import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { TenancyModule } from './tenancy/tenancy.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 
 export interface AppModuleOptions {
@@ -25,6 +27,8 @@ export class AppModule {
         ConfigModule.forRoot(config),
         LoggingModule.forRoot(options.logDestination),
         RedisModule,
+        DatabaseModule,
+        TenancyModule,
         ThrottlingModule,
         HealthModule,
       ],

@@ -133,6 +133,7 @@
   ],
   "users": [
     {
+      "id": "55c3b478-763e-492a-ac82-35c7a7358c25",
       "username": "admin@alder.example",
       "email": "admin@alder.example",
       "emailVerified": true,
@@ -155,6 +156,7 @@
       }
     },
     {
+      "id": "f4bb00cf-64f8-4535-b9a2-71149ec141f7",
       "username": "manager@alder.example",
       "email": "manager@alder.example",
       "emailVerified": true,
@@ -177,6 +179,7 @@
       }
     },
     {
+      "id": "48c3e366-adf9-41dd-86d9-73cd31f7bb0c",
       "username": "reporter@alder.example",
       "email": "reporter@alder.example",
       "emailVerified": true,
@@ -199,6 +202,7 @@
       }
     },
     {
+      "id": "f83bf4a8-f454-4af4-87d6-17f3f593dc7f",
       "username": "reporter2@alder.example",
       "email": "reporter2@alder.example",
       "emailVerified": true,
@@ -221,6 +225,7 @@
       }
     },
     {
+      "id": "e5c18ad9-c141-42cb-a1e3-6488174a1239",
       "username": "viewer@alder.example",
       "email": "viewer@alder.example",
       "emailVerified": true,
@@ -243,6 +248,7 @@
       }
     },
     {
+      "id": "e65aa4cf-bd43-4381-9870-f4161e916364",
       "username": "admin@birch.example",
       "email": "admin@birch.example",
       "emailVerified": true,
@@ -265,6 +271,7 @@
       }
     },
     {
+      "id": "be3f876c-1ac4-4cbf-998d-4ec4af17896c",
       "username": "manager@birch.example",
       "email": "manager@birch.example",
       "emailVerified": true,
@@ -287,6 +294,7 @@
       }
     },
     {
+      "id": "ed48ec96-d212-4e21-9be9-4c001f759c77",
       "username": "reporter@birch.example",
       "email": "reporter@birch.example",
       "emailVerified": true,
@@ -309,6 +317,7 @@
       }
     },
     {
+      "id": "31b7b332-3ec8-4a92-9909-ef6e9bb635a1",
       "username": "reporter2@birch.example",
       "email": "reporter2@birch.example",
       "emailVerified": true,
@@ -331,6 +340,7 @@
       }
     },
     {
+      "id": "cb4924d9-662b-4f92-a641-7f88cddad38f",
       "username": "viewer@birch.example",
       "email": "viewer@birch.example",
       "emailVerified": true,

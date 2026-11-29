@@ -89,5 +89,9 @@ Unknown properties are rejected rather than ignored.
 ## service-unavailable
 
 `503`. A dependency the request needs is unavailable. For `GET /api/v1/health/ready`, `checks`
-lists the state of each dependency. When the shared rate-limit store is down, the API refuses
-requests instead of letting them through unthrottled.
+lists the state of each dependency (`redis`, `postgres`). The API refuses requests instead of
+degrading silently:
+
+- when the shared rate-limit store is down, so requests never go through unthrottled;
+- when no database connection or transaction can be obtained for a request, so nothing runs
+  outside its tenant transaction.

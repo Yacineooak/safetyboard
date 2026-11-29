@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Database, row-level security and tenancy (M3):
+  - TypeORM 1.1 migrations for every table: tenants, users, sites, incidents, corrective actions, attachments, audit log, daily KPIs and idempotency keys. They add check constraints for the shared vocabulary and workflow invariants, tenant-leading indexes, and composite foreign keys that include `tenant_id`.
+  - Row-level security enabled and forced on every table, with one policy on `current_setting('app.tenant_id', true)`. The runtime role `safetyboard_app` gets row privileges only: no TRUNCATE, REFERENCES or DDL.
+  - Append-only audit log: SELECT and INSERT for the runtime role, plus a statement-level trigger that rejects UPDATE, DELETE and TRUNCATE for every role.
+  - One transaction per authenticated request, opened by a global interceptor that runs `set_config('app.tenant_id', $1, true)` first. Repositories come from the request-scoped `TenantContext`; jobs use `TenantTransactions.run`. Requests get a `503` problem when the database is unavailable.
+  - `pnpm db:migrate` and `pnpm db:seed` (idempotent). The seed creates the two demo tenants with their users, sites, incidents and corrective actions. A one-shot `db-init` compose service runs both as the schema owner before the API starts.
+  - Readiness checks PostgreSQL (Terminus TypeORM ping) next to Redis. The pool connects lazily and failures stay generic.
+  - Testcontainers suites on PostgreSQL 16, using the compose bootstrap script:
+    - tenant isolation for every table, and proof that the runtime role cannot bypass RLS;
+    - schema, privileges, constraints and the append-only audit log;
+    - migrations down and up again;
+    - the HTTP request path, including rollback, concurrency and a database outage.
+  - `pnpm stack:verify` checks `db-init`, migrations, RLS on every table, that the seeded users match the Keycloak users' `sub`, and the runtime role's isolation.
+  - ADR-0004: row-level security compared with schema-per-tenant and database-per-tenant.
 - API foundation:
   - Configuration is validated at startup: a Zod schema with typed config, and errors that name variables without their values.
   - Structured JSON logs through pino, one line per request: request id, method, path, status and duration. Headers, query strings and bodies are never logged.
@@ -40,3 +54,8 @@ All notable changes to this project are documented here. The format follows
 - Vitest 5 unit tests with v8 coverage and 80% thresholds in every package.
 - GitHub Actions CI (lint, typecheck, unit and integration tests, production dependency audit, coverage summary) with actions pinned to commit SHAs; Dependabot for npm and GitHub Actions.
 - ADR-0001 (toolchain) and ADR-0002 (S3-compatible storage).
+
+### Changed
+
+- The Keycloak demo users have fixed ids in the realm export, so tokens' `sub` matches the seeded `users.keycloak_sub`. Run `docker compose down -v` once to re-import the realm.
+- `pnpm dev` also starts PostgreSQL, runs the migrations and the seed, and adds new variables from `apps/api/.env.example` to an existing `apps/api/.env`.

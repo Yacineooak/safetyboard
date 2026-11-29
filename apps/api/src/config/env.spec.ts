@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { ConfigError, parseEnv } from './env.js';
+import { ConfigError, parseDatabaseAdminEnv, parseEnv } from './env.js';
 
-const minimal = { REDIS_URL: 'redis://default:pw@localhost:6379/0' };
+const minimal = {
+  DATABASE_URL: 'postgres://safetyboard_app:pw@localhost:5433/safetyboard',
+  REDIS_URL: 'redis://default:pw@localhost:6379/0',
+};
 
-function issuesOf(env: Record<string, string>): readonly string[] {
+function issuesOf(
+  env: Record<string, string>,
+  parse: (env: Record<string, string>) => unknown = parseEnv,
+): readonly string[] {
   try {
-    parseEnv(env);
+    parse(env);
   } catch (error) {
     if (error instanceof ConfigError) return error.issues;
     throw error;
@@ -20,6 +26,7 @@ describe('parseEnv', () => {
       nodeEnv: 'development',
       port: 4000,
       log: { level: 'info', pretty: false },
+      database: { url: minimal.DATABASE_URL, poolMax: 10, statementTimeoutMs: 10_000 },
       redis: { url: minimal.REDIS_URL },
       http: { trustProxy: false, bodyLimit: '100kb' },
       rateLimit: { windowSeconds: 60, maxRequests: 300 },
@@ -33,8 +40,11 @@ describe('parseEnv', () => {
       LOG_PRETTY: 'true',
       RATE_LIMIT_WINDOW_SECONDS: '10',
       RATE_LIMIT_MAX_REQUESTS: '5',
+      DATABASE_POOL_MAX: '4',
+      DATABASE_STATEMENT_TIMEOUT_MS: '2500',
     });
     expect(config.port).toBe(4100);
+    expect(config.database).toMatchObject({ poolMax: 4, statementTimeoutMs: 2500 });
     expect(config.log.pretty).toBe(true);
     expect(config.rateLimit).toEqual({ windowSeconds: 10, maxRequests: 5 });
   });
@@ -52,8 +62,16 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...minimal, TRUST_PROXY: raw }).http.trustProxy).toEqual(expected);
   });
 
-  it('requires REDIS_URL', () => {
-    expect(issuesOf({})).toEqual([expect.stringMatching(/^REDIS_URL: /)]);
+  it('requires DATABASE_URL and REDIS_URL', () => {
+    expect(issuesOf({})).toEqual([
+      expect.stringMatching(/^DATABASE_URL: /),
+      expect.stringMatching(/^REDIS_URL: /),
+    ]);
+  });
+
+  it('accepts postgresql:// URLs with driver options', () => {
+    const url = 'postgresql://app:pw@db.internal:5432/safetyboard?sslmode=verify-full';
+    expect(parseEnv({ ...minimal, DATABASE_URL: url }).database.url).toBe(url);
   });
 
   it.each([
@@ -64,6 +82,9 @@ describe('parseEnv', () => {
     ['NODE_ENV', 'staging'],
     ['BODY_LIMIT', '10gb'],
     ['REDIS_URL', 'http://localhost:6379'],
+    ['DATABASE_URL', 'mysql://localhost/safetyboard'],
+    ['DATABASE_POOL_MAX', '0'],
+    ['DATABASE_STATEMENT_TIMEOUT_MS', '10'],
   ])('rejects %s=%j', (name, value) => {
     expect(issuesOf({ ...minimal, [name]: value })).toEqual([
       expect.stringMatching(new RegExp(`^${name}: `)),
@@ -71,13 +92,42 @@ describe('parseEnv', () => {
   });
 
   it('reports every invalid variable at once', () => {
-    expect(issuesOf({ PORT: '0', LOG_LEVEL: 'loud' })).toHaveLength(3);
+    expect(issuesOf({ PORT: '0', LOG_LEVEL: 'loud' })).toHaveLength(4);
   });
 
   it('never echoes values, which may be secrets, in error messages', () => {
     const secret = 'super-secret-password-123';
-    const issues = issuesOf({ REDIS_URL: `http://user:${secret}@host` });
+    const issues = issuesOf({
+      DATABASE_URL: `mysql://user:${secret}@host`,
+      REDIS_URL: `http://user:${secret}@host`,
+    });
     expect(issues.join('\n')).not.toContain(secret);
     expect(new ConfigError(issues).message).not.toContain(secret);
+  });
+});
+
+describe('parseDatabaseAdminEnv', () => {
+  it('reads the owner URL used by db:migrate and db:seed', () => {
+    const ownerUrl = 'postgres://safetyboard_owner:pw@localhost:5433/safetyboard';
+    expect(parseDatabaseAdminEnv({ DATABASE_OWNER_URL: ownerUrl })).toEqual({ ownerUrl });
+  });
+
+  it('requires a postgres URL and never echoes it', () => {
+    const issues = issuesOf(
+      { DATABASE_OWNER_URL: 'http://owner:hunter2@db' },
+      parseDatabaseAdminEnv,
+    );
+    expect(issues).toEqual([expect.stringMatching(/^DATABASE_OWNER_URL: /)]);
+    expect(issues.join('\n')).not.toContain('hunter2');
+    expect(issuesOf({}, parseDatabaseAdminEnv)).toHaveLength(1);
+  });
+
+  it('ignores the runtime variables, so one .env file can serve both', () => {
+    expect(() =>
+      parseDatabaseAdminEnv({
+        ...minimal,
+        DATABASE_OWNER_URL: 'postgres://o:pw@localhost:5433/safetyboard',
+      }),
+    ).not.toThrow();
   });
 });

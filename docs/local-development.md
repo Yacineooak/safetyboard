@@ -29,18 +29,22 @@ a no-cache build of both app images took 135 s and `docker compose up -d --wait`
 Keycloak imports `docker/keycloak/realm-export.json` **only when the realm does not exist yet**.
 After changing that file, run `docker compose down -v` so the next start imports it again.
 
+On start, the one-shot `db-init` container (built from the API image) applies the database
+migrations and inserts the demo tenants, then exits; the API starts only after it succeeded.
+See [Database](#database-migrations-seed-and-tenant-isolation).
+
 ## Services
 
 | Service         | URL (host)                                                   | Notes                                                |
 | --------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
 | Web             | http://localhost:3000                                        | Next.js standalone server                            |
-| API             | http://localhost:4000/api/v1/health/ready                    | NestJS; readiness checks Redis                       |
+| API             | http://localhost:4000/api/v1/health/ready                    | NestJS; readiness checks Redis and PostgreSQL        |
 | API docs        | http://localhost:4000/api/docs                               | Swagger UI; raw document at `/api/docs/openapi.json` |
 | Keycloak        | http://localhost:8080/admin                                  | Admin console: `admin` / `demo-only-keycloak-admin`  |
 | Account console | http://localhost:8080/realms/safetyboard/account             | Sign in as any demo user                             |
 | RustFS (S3)     | http://localhost:9000 (API), http://localhost:9001 (console) | `demo-only-s3-access` / `demo-only-s3-secret`        |
 | Mailpit         | http://localhost:8025                                        | Catches all outgoing mail; SMTP stays internal       |
-| PostgreSQL      | `127.0.0.1:5433`                                             | 5433 so it does not clash with a native PostgreSQL   |
+| PostgreSQL      | `127.0.0.1:5433`, database `safetyboard`                     | 5433 so it does not clash with a native PostgreSQL   |
 | Redis           | `127.0.0.1:6379`                                             | Password `demo-only-redis`                           |
 
 All host ports are bound to `127.0.0.1` and can be changed in `.env` (see `.env.example`).
@@ -57,6 +61,10 @@ Every demo user's password is `demo-only-Passw0rd` (variable `SAFETYBOARD_DEMO_P
 `reporter2` exists so the "reporters edit only their own incidents" rules can be tested with a
 second reporter in the same tenant. Tenant names, people and `.example` addresses are fictional.
 
+The realm export fixes each user's Keycloak id, which becomes the token's `sub` claim. The
+database seed stores the same ids in `users.keycloak_sub`, so every demo login maps to its row
+(a unit test keeps the realm export and the seed data in step).
+
 ## How identity is wired
 
 - **Clients.**
@@ -69,9 +77,9 @@ second reporter in the same tenant. Tenant names, people and `.example` addresse
   - `roles`, the user's realm roles (`admin`, `manager`, `reporter`, `viewer`).
 - **Tenant attribute.** `tenant_id` is declared in the realm's user profile with **view/edit permission for admins only**. Users cannot see or change their tenant in the account console.
 - **Hostnames.** Browsers reach Keycloak at `localhost:8080`, containers at `keycloak:8080`. `KC_HOSTNAME` pins the issuer to the browser URL, and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` keeps token and JWKS endpoints on the internal host for server-to-server calls.
-- **Database roles.** PostgreSQL has two application roles, created by `docker/postgres/init/`. Migrations add tables, grants and Row-Level Security policies from M3 on.
-  - `safetyboard_owner` owns the schema and runs migrations.
-  - `safetyboard_app` is the runtime role: no ownership, no `BYPASSRLS`.
+- **Database roles.** PostgreSQL has two application roles, created by `docker/postgres/init/`; migrations add the tables, grants and row-level security policies.
+  - `safetyboard_owner` owns the schema and runs migrations and the seed.
+  - `safetyboard_app` is the runtime role: no ownership, no `BYPASSRLS`, row privileges only.
   - Neither is a superuser.
 - **Object storage.** It is S3-compatible ([ADR-0002](adr/0002-object-storage-rustfs.md)). `storage-init` creates the private buckets `safetyboard-attachments` and `safetyboard-exports`, and exports expire after one day.
 
@@ -89,9 +97,12 @@ second reporter in the same tenant. Tenant names, people and `.example` addresse
 - the `iss`, `aud`, `tenant_id` and `roles` claims in an access token generated for each demo user;
 - OIDC discovery from inside the compose network;
 - PostgreSQL role attributes, and that the app role cannot create objects;
+- that `db-init` exited 0, migrations are recorded, and every table has row-level security enabled, forced and a policy;
+- that the seeded tenants are the realm's two tenants, and every Keycloak user has a row with its `sub`, tenant and role;
+- that the app role sees no rows without a tenant, only its tenant's rows with one, and cannot disable row-level security;
 - that buckets exist, anonymous listing is refused, and the exports lifecycle rule is set;
 - Mailpit and web endpoints;
-- API liveness, and readiness with Redis up;
+- API liveness, and readiness with Redis and PostgreSQL up;
 - that an API error is an RFC 9457 problem document echoing the caller's `X-Request-Id`;
 - that the API serves its OpenAPI 3.0 document.
 
@@ -105,12 +116,59 @@ pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:300
 
 `pnpm dev` first runs `scripts/dev-setup.mjs`. That script:
 
-- creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing;
-- starts the compose `redis` service;
+- creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing, or adds the variables the example gained since (existing values are kept);
+- starts the compose `postgres` and `redis` services;
+- runs `pnpm db:migrate` and `pnpm db:seed`, which are both idempotent;
 - stops with a clear message if Docker is not running, or if the `api`/`web` containers already
   hold ports 4000/3000. Free them with `docker compose stop api web`.
   The API validates every variable at startup and exits with the list of invalid names (never their
   values). The variables are documented in `apps/api/.env.example`.
+
+## Database: migrations, seed and tenant isolation
+
+The schema is defined by TypeORM migrations in `apps/api/src/db/migrations/`; the entities in
+`apps/api/src/db/entities/` only map it (the schema is never synchronized from them).
+
+```sh
+pnpm db:migrate   # apply pending migrations (one transaction for the whole run)
+pnpm db:seed      # insert the demo tenants that do not exist yet
+```
+
+Both build the API first and read `DATABASE_OWNER_URL` from `apps/api/.env`. The two URLs
+there connect as different roles on purpose:
+
+| Variable             | Role                | Used by                                    |
+| -------------------- | ------------------- | ------------------------------------------ |
+| `DATABASE_URL`       | `safetyboard_app`   | the API at runtime                         |
+| `DATABASE_OWNER_URL` | `safetyboard_owner` | `db:migrate`, `db:seed` and `db-init` only |
+
+Re-running the seed changes nothing: a tenant that exists is left untouched. To start over,
+run `docker compose down -v`.
+
+**How isolation works** ([ADR-0004](adr/0004-tenant-isolation-postgres-rls.md)):
+
+- Every table has row-level security enabled **and forced**, with a policy comparing
+  `tenant_id` to the transaction-local setting `app.tenant_id`. Without the setting, every table
+  looks empty and inserts fail. The owner is subject to the policies too.
+- The API wraps each authenticated request in one transaction that first runs
+  `SELECT set_config('app.tenant_id', $1, true)`. The tenant comes from the token (the
+  authentication guard arrives in M4), never from client input.
+- Code gets repositories from the request-scoped `TenantContext`, which is bound to that
+  transaction. Background jobs use `TenantTransactions.run(tenantId, work)`.
+- References between tables are composite foreign keys that include `tenant_id`, so a row
+  cannot point at another tenant's row.
+
+To look at the data as the runtime role sees it:
+
+```sh
+docker compose exec -e PGPASSWORD=demo-only-app postgres \
+  psql -h 127.0.0.1 -U safetyboard_app -d safetyboard -c \
+  "select set_config('app.tenant_id', '8c670997-b241-4217-b1b9-0f25fffe5ec1', true); select reference, title from incidents"
+```
+
+Without the `set_config` call the same query returns no rows. As the `postgres` superuser
+(`docker compose exec postgres psql -U postgres -d safetyboard`), which bypasses row-level
+security, you see every tenant's rows.
 
 ## API conventions
 
@@ -129,3 +187,5 @@ pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:300
   - Changing `KEYCLOAK_HOST_PORT` changes the token issuer.
 - **Shell scripts fail with `\r` errors.** The repository forces LF line endings (`.gitattributes`). Re-clone, or run `git add --renormalize .`, if an editor converted them.
 - **Realm changes don't appear.** Run `docker compose down -v`, because the realm is imported only on first start.
+- **`db:migrate failed: ... DATABASE_OWNER_URL`.** `apps/api/.env` predates the database settings. Run `pnpm dev` once, which adds the missing variables, or copy them from `apps/api/.env.example`.
+- **The API is not ready and `checks.postgres` is `down`.** PostgreSQL is not reachable with `DATABASE_URL`. Start it with `docker compose up -d --wait postgres`.

@@ -6,9 +6,10 @@ A multi-tenant web application for reporting safety incidents and tracking corre
 >
 > - the monorepo toolchain and CI (milestone M0);
 > - the local Docker stack with Keycloak, PostgreSQL, Redis, S3 storage and Mailpit (M1);
-> - the API foundation (M2): validated configuration, structured JSON logs with request ids, RFC 9457 errors, health checks, Redis-backed rate limiting, and an OpenAPI contract with a generated typed client.
+> - the API foundation (M2): validated configuration, structured JSON logs with request ids, RFC 9457 errors, health checks, Redis-backed rate limiting, and an OpenAPI contract with a generated typed client;
+> - the database layer (M3): migrations for every table, tenant isolation enforced by PostgreSQL row-level security, one tenant-scoped transaction per request, a seed with two demo tenants, and a Testcontainers isolation suite.
 >
-> The database schema, authentication, domain features and UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> Authentication, domain features and UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 
@@ -34,6 +35,23 @@ password `demo-only-Passw0rd`, which, like every committed credential, is **demo
 [docs/local-development.md](docs/local-development.md) for URLs, demo logins, how identity is wired
 and how to verify the stack with `pnpm stack:verify`.
 
+## Tenant isolation
+
+Every tenant's rows live in shared tables, and PostgreSQL decides which rows a query can see. Each table has row-level security enabled **and forced**, so even the table owner is filtered, with one policy:
+
+```sql
+CREATE POLICY tenant_isolation ON incidents
+  USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+```
+
+- **Per-request tenant.** The API wraps each authenticated request in one transaction that first runs `SELECT set_config('app.tenant_id', $1, true)`, with the tenant from the verified token (token validation lands in M4). The setting is transaction-local, so it cannot leak to the next request on a pooled connection.
+- **No tenant, no rows.** Without the setting, every table looks empty and writes are rejected.
+- **A runtime role that cannot bypass it.** `safetyboard_app` owns no tables, is neither a superuser nor `BYPASSRLS`, and has no TRUNCATE (which ignores policies).
+- **No cross-tenant references.** Foreign keys include `tenant_id`, so a row cannot point at another tenant's row.
+
+The isolation suite (`apps/api/test/tenancy/`, Testcontainers) runs as the runtime role. It reads and counts every table as each tenant, then tries joins, aggregates, search, updates, deletes, and inserts and references into the other tenant. It also proves that the role cannot switch RLS off. The trade-offs against schema- or database-per-tenant are in [ADR-0004](docs/adr/0004-tenant-isolation-postgres-rls.md).
+
 ## Working on the code
 
 Requires Node.js 24.22.3 (see `.node-version`) and Corepack, which ships with Node 24.
@@ -50,9 +68,10 @@ To run the apps with hot reload (Docker must be running):
 pnpm dev      # api on http://localhost:4000 (docs at /api/docs), web on http://localhost:3000
 ```
 
-On first run this creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) and
-starts the compose Redis service. If the `api`/`web` containers hold ports 4000/3000, it says so
-and stops; free them with `docker compose stop api web`.
+On first run this creates `apps/api/.env` from `apps/api/.env.example` (demo-only values), starts
+the compose PostgreSQL and Redis services, and applies migrations and the demo seed
+(`pnpm db:migrate`, `pnpm db:seed`). If the `api`/`web` containers hold ports 4000/3000, it says
+so and stops; free them with `docker compose stop api web`.
 
 Every error the API returns is an RFC 9457 problem document; the types are listed in
 [docs/api/problems.md](docs/api/problems.md). After changing an API route or schema, run
@@ -75,6 +94,7 @@ docs             Local development guide, API problem types and architecture dec
 - [ADR-0001: Node 24, TypeScript 6, ESM and Vitest for the API](docs/adr/0001-toolchain-node24-ts6-esm-vitest.md)
 - [ADR-0002: RustFS instead of MinIO for local S3 storage](docs/adr/0002-object-storage-rustfs.md)
 - [ADR-0003: OpenAPI 3.0.3, generated from Zod schemas](docs/adr/0003-openapi-3.0-from-zod.md)
+- [ADR-0004: Tenant isolation with PostgreSQL row-level security](docs/adr/0004-tenant-isolation-postgres-rls.md)
 
 ## License
 
