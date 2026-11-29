@@ -1,9 +1,24 @@
-import { Body, Controller, Delete, Get, HttpCode, Module, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Module,
+  Param,
+  Post,
+} from '@nestjs/common';
+import { REQUEST } from '@nestjs/core';
 import { z } from 'zod';
 
 import { Public, RequireCapability } from '../../src/auth/access-policy.js';
 import { ProblemException } from '../../src/common/problem/problem.exception.js';
 import { Site } from '../../src/db/entities/index.js';
+import {
+  OutsideTenantTransaction,
+  RequestTransactions,
+} from '../../src/tenancy/request-transactions.js';
 import { TenantContext } from '../../src/tenancy/tenant-context.js';
 import { bearer } from './tokens.js';
 
@@ -28,7 +43,37 @@ export const capturedContexts: TenantContext[] = [];
 @RequireCapability('read')
 @Controller('test-tenancy')
 class TenancyProbeController {
-  constructor(private readonly tenant: TenantContext) {}
+  constructor(
+    private readonly tenant: TenantContext,
+    private readonly requests: RequestTransactions,
+    @Inject(REQUEST) private readonly request: object,
+  ) {}
+
+  /** Two short transactions instead of one per request, as uploads do. */
+  @Get('outside')
+  @OutsideTenantTransaction()
+  async outside(): Promise<{ inside: string[]; between: boolean }> {
+    const setting = () =>
+      this.tenant.manager
+        .query<{ setting: string }[]>(`SELECT current_setting('app.tenant_id', true) AS setting`)
+        .then(([row]) => row?.setting ?? '');
+    const first = await this.requests.run(this.request, setting);
+    let between = true;
+    try {
+      this.tenant.getRepository(Site);
+    } catch {
+      between = false;
+    }
+    const second = await this.requests.run(this.request, setting);
+    return { inside: [first, second], between };
+  }
+
+  /** Asking for a tenant transaction where there is no tenant is a programming error. */
+  @Public()
+  @Get('public-outside')
+  async publicOutside(): Promise<string> {
+    return this.requests.run(this.request, () => Promise.resolve('unreachable'));
+  }
 
   @Get('setting')
   async setting(): Promise<{ tenantId: string; setting: string | null }> {

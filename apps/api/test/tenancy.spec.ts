@@ -179,6 +179,30 @@ describe('tenant transaction per request', () => {
     expect(database.checkedOut).toBe(0);
   });
 
+  it('lets an opted-out route open its own short transactions, bound to the request', async () => {
+    const database = new FakeDataSource({
+      query: (sql) => Promise.resolve(sql.includes('current_setting') ? [{ setting: ALDER }] : []),
+    });
+    const http = await start(database);
+
+    const response = await http
+      .get('/api/v1/test-tenancy/outside')
+      .set('Authorization', await asTenant(ALDER))
+      .expect(200);
+
+    expect(response.body).toEqual({ inside: [ALDER, ALDER], between: false });
+    expect(database.outcomes).toEqual(['committed', 'committed']);
+    expect(database.queries.filter((q) => q.sql === SET_TENANT)).toEqual([
+      { sql: SET_TENANT, parameters: [ALDER], transaction: 0 },
+      { sql: SET_TENANT, parameters: [ALDER], transaction: 1 },
+    ]);
+  });
+
+  it('refuses a tenant transaction for a request without a tenant', async () => {
+    const http = await start(new FakeDataSource());
+    await http.get('/api/v1/test-tenancy/public-outside').expect(500);
+  });
+
   it('stops serving the transaction once the request has finished', async () => {
     capturedContexts.length = 0;
     const http = await start(new FakeDataSource());

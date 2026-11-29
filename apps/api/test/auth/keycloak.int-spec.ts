@@ -95,6 +95,9 @@ describe('AccessTokenVerifier with real Keycloak tokens', () => {
         REDIS_URL: 'redis://127.0.0.1:6390',
         AUTH_ISSUER: KEYCLOAK_ISSUER,
         AUTH_JWKS_URL: keycloak.jwksUrl,
+        S3_ENDPOINT: 'http://127.0.0.1:9009',
+        S3_ACCESS_KEY_ID: 'unused',
+        S3_SECRET_ACCESS_KEY: 'unused',
       }),
       createAccessTokenKeySet(keycloak.jwksUrl),
     );

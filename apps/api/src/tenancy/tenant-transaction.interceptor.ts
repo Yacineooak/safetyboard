@@ -4,10 +4,11 @@ import {
   Injectable,
   type NestInterceptor,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { defer, lastValueFrom, type Observable } from 'rxjs';
 
-import { bindTenantScope, requestTenantOf, unbindTenantScope } from './request-tenant.js';
-import { TenantTransactions } from './tenant-transactions.js';
+import { requestTenantOf } from './request-tenant.js';
+import { OUTSIDE_TENANT_TRANSACTION, RequestTransactions } from './request-transactions.js';
 
 /**
  * Wraps every request that has an authenticated tenant in one transaction scoped to that
@@ -16,28 +17,30 @@ import { TenantTransactions } from './tenant-transactions.js';
  * response is sent. A handler that throws rolls everything back. Requests without a tenant
  * (health probes, API docs) pass through, and any repository use there fails.
  *
- * The handler's result is awaited as a single value, so a streaming handler (server-sent
- * events, M7) would hold its connection for the whole stream. Such routes need an opt-out from
- * this interceptor and short `TenantTransactions.run` calls per event; add both with them.
+ * The handler's result is awaited as a single value. Routes that must not hold a connection
+ * for their whole duration (uploads, streams) opt out with `@OutsideTenantTransaction()` and
+ * open short transactions with `RequestTransactions.run`.
  */
 @Injectable()
 export class TenantTransactionInterceptor implements NestInterceptor {
-  constructor(private readonly transactions: TenantTransactions) {}
+  constructor(
+    private readonly transactions: RequestTransactions,
+    private readonly reflector: Reflector,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler<unknown>): Observable<unknown> {
     const request = context.switchToHttp().getRequest<object>();
-    const tenantId = requestTenantOf(request);
-    if (tenantId === undefined) return next.handle();
+    if (requestTenantOf(request) === undefined) return next.handle();
+    const outside = this.reflector.getAllAndOverride<boolean | undefined>(
+      OUTSIDE_TENANT_TRANSACTION,
+      [context.getHandler(), context.getClass()],
+    );
+    if (outside === true) return next.handle();
 
     return defer(() =>
-      this.transactions.run(tenantId, async (scope) => {
-        bindTenantScope(request, scope);
-        try {
-          return await lastValueFrom(next.handle(), { defaultValue: undefined });
-        } finally {
-          unbindTenantScope(request);
-        }
-      }),
+      this.transactions.run(request, () =>
+        lastValueFrom(next.handle(), { defaultValue: undefined }),
+      ),
     );
   }
 }

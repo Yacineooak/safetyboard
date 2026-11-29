@@ -184,6 +184,11 @@ services:
       # Tokens carry the browser-facing issuer; the signing keys come over the compose network.
       AUTH_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/safetyboard
       AUTH_JWKS_URL: http://keycloak:8080/realms/safetyboard/protocol/openid-connect/certs
+      # The API stores files at storage:9000; download URLs are signed for the browser address.
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: http://localhost:${S3_HOST_PORT:-9000}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-demo-only-s3-access}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-demo-only-s3-secret}
     ports:
       - 127.0.0.1:${API_HOST_PORT:-4000}:4000
     depends_on:

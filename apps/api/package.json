@@ -21,6 +21,8 @@
     "db:seed": "node --env-file-if-exists=.env dist/db/cli/seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1179.0",
+    "@aws-sdk/s3-request-presigner": "3.1179.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
@@ -48,6 +50,7 @@
     "@testcontainers/postgresql": "12.2.2",
     "@testcontainers/redis": "12.2.2",
     "@types/express": "5.0.6",
+    "@types/multer": "2.3.0",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",

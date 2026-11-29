@@ -659,5 +659,46 @@ check(
   `${sites.status} ${members.status}`,
 );
 
+// ---------------------------------------------------------------------------------------
+section('Object storage through the API');
+// One real export: the only way to prove that download URLs are signed for the address a
+// browser uses (S3_PUBLIC_ENDPOINT) while the API stores at storage:9000. It leaves an audit
+// entry and a file the exports bucket deletes after a day. Attachments are not uploaded, so
+// the demo incidents stay as seeded.
+const exported = await http(`${API}/api/v1/exports/incidents`, {
+  method: 'POST',
+  headers: {
+    authorization: `Bearer ${sample?.access_token}`,
+    'content-type': 'application/json',
+  },
+  body: JSON.stringify({ status: ['closed'] }),
+});
+const exportUrl = exported.json?.url ?? '';
+check(
+  'an admin can export incidents as CSV',
+  exported.status === 201 && Number.isInteger(exported.json?.rows),
+  `${exported.status} ${exported.text.slice(0, 200)}`,
+);
+check(
+  'the export URL is presigned for the browser-facing storage address',
+  exportUrl.startsWith(`${S3}/safetyboard-exports/${sampleTenant}/exports/`) &&
+    exportUrl.includes('X-Amz-Signature='),
+  exportUrl.slice(0, 80),
+);
+const csvResponse = exportUrl ? await http(exportUrl) : undefined;
+check(
+  'the CSV downloads from the host with one line per exported incident',
+  csvResponse?.status === 200 &&
+    (csvResponse.headers.get('content-disposition') ?? '').startsWith('attachment;') &&
+    csvResponse.text.trimEnd().split('\r\n').length === Number(exported.json?.rows) + 1,
+  `${csvResponse?.status}`,
+);
+const unsigned = exportUrl ? await http(exportUrl.split('?')[0]) : undefined;
+check(
+  'the same object is refused without the signature',
+  unsigned?.status === 403,
+  String(unsigned?.status),
+);
+
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
 process.exitCode = failures === 0 ? 0 : 1;

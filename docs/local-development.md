@@ -117,7 +117,11 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - an incident has its allowed transitions and its timeline;
   - another tenant's incident is a `404`;
   - corrective actions page with a cursor;
-  - sites and members are listed, members without emails.
+  - sites and members are listed, members without emails;
+- object storage through the API:
+  - one real CSV export, which leaves an `export.created` audit entry and a file that expires in a day;
+  - its URL is presigned for `http://localhost:9000` and downloads from the host with one line per incident;
+  - the object is refused without the signature.
 
 ## Running the API outside Docker
 
@@ -130,7 +134,7 @@ pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:300
 `pnpm dev` first runs `scripts/dev-setup.mjs`. That script:
 
 - creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing, or adds the variables the example gained since (existing values are kept);
-- starts the compose `postgres`, `redis` and `keycloak` services (the API fetches Keycloak's signing keys from `http://localhost:8080`; Keycloak's first start takes about a minute);
+- starts the compose `postgres`, `redis`, `keycloak` and `storage` services and creates the buckets (the API fetches Keycloak's signing keys from `http://localhost:8080` and stores files at `http://localhost:9000`; Keycloak's first start takes about a minute);
 - runs `pnpm db:migrate` and `pnpm db:seed`, which are both idempotent;
 - stops with a clear message if Docker is not running, or if the `api`/`web` containers already
   hold ports 4000/3000. Free them with `docker compose stop api web`.
@@ -205,12 +209,18 @@ security, you see every tenant's rows.
   | Incidents          | `GET/POST /incidents`, `GET/PATCH /incidents/{id}`, `POST /incidents/{id}/transitions`, `GET /incidents/{id}/timeline` |
   | Corrective actions | `GET/POST /incidents/{id}/actions`, `GET /actions`, `GET/PATCH /actions/{id}`, `POST /actions/{id}/complete`           |
   | Members            | `GET /users` (no emails), `GET /me` (with the caller's `user_id`)                                                      |
+  | Attachments        | `GET/POST /incidents/{id}/attachments` (multipart, field `file`), `GET /attachments/{id}/download`                     |
+  | Exports            | `POST /exports/incidents` (managers and admins; 5 per minute per user)                                                 |
   - **Lists** are cursor-paginated: pass `next_cursor` back as `cursor`. They take `limit` (1–100), `sort=-field` from an allowlist, comma-separated enum filters (`status=reported,closed`) and `q`.
   - **Writes** send the `version` they read and get `409` when it is stale.
   - **`POST /incidents`** accepts an `Idempotency-Key`; a retry with the same body returns the original `201` with `Idempotent-Replayed: true`.
   - **Workflow:** an illegal move gets `409 invalid-transition` with `allowed_transitions`.
   - **Audit:** every change writes an audit entry in the same transaction.
 
+- **Files** ([ADR-0007](adr/0007-attachments-and-exports.md)):
+  - **Uploads:** PNG, JPEG or PDF up to 10 MiB, judged by content.
+  - **Downloads and exports** come back as presigned URLs on `S3_PUBLIC_ENDPOINT` (`http://localhost:9000`) that expire after `ATTACHMENT_URL_TTL_SECONDS` / `EXPORT_URL_TTL_SECONDS`. The API itself stores at `S3_ENDPOINT` (`http://storage:9000` in compose).
+  - **Export files** are deleted by the bucket after a day.
 - **Contract.** After changing a route or schema, run `pnpm openapi:generate` to refresh `packages/shared/openapi/openapi.json` and the typed client; a test and CI both fail on drift ([ADR-0003](adr/0003-openapi-3.0-from-zod.md)).
 
 ## Troubleshooting

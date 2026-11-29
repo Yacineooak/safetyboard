@@ -264,7 +264,9 @@ export class IncidentsService {
       .where(
         `(entry.entityType = 'incident' AND entry.entityId = :id)
           OR (entry.entityType = 'corrective_action' AND entry.entityId IN (
-            SELECT a.id FROM corrective_actions a WHERE a.incident_id = :id))`,
+            SELECT a.id FROM corrective_actions a WHERE a.incident_id = :id))
+          OR (entry.entityType = 'attachment' AND entry.entityId IN (
+            SELECT f.id FROM attachments f WHERE f.incident_id = :id))`,
         { id },
       )
       .orderBy('entry.createdAt', 'ASC')
@@ -278,7 +280,7 @@ export class IncidentsService {
         return {
           id: entry.id,
           action: entry.action,
-          entity_type: entry.entityType as 'incident' | 'corrective_action',
+          entity_type: entry.entityType as 'incident' | 'corrective_action' | 'attachment',
           entity_id: String(entry.entityId),
           actor: actor === null ? null : { id: actor.id, display_name: actor.displayName },
           changes: entry.diff,

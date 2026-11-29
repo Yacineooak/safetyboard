@@ -99,17 +99,18 @@ The workflow is `reported → investigating → corrective_action → closed`, p
 
 ## payload-too-large
 
-`413`. The request body exceeds the configured limit (`BODY_LIMIT`, 100 kB by default).
+`413`. The request body exceeds its limit: `BODY_LIMIT` (100 kB by default) for JSON, 10 MiB for an attachment.
 
 ## unsupported-media-type
 
-`415`. The request body uses an unsupported content encoding or character set.
+`415`. The request body uses an unsupported content encoding or character set, or an uploaded file is not a PNG, JPEG or PDF. The type is judged by the file's content, never by its declared type, and a name whose extension contradicts the content (`invoice.pdf` that is a PNG) is refused too ([ADR-0007](../adr/0007-attachments-and-exports.md)).
 
 ## unprocessable-content
 
 `422`. The request is well-formed but cannot be applied:
 
 - an `Idempotency-Key` reused with a different body, or by another user;
+- an export that would exceed 10,000 incidents: narrow the filters;
 - a reference to a row that does not exist in your tenant, such as a `site_id`, `assigned_to` or `owner_id`. `errors` points at the field. Rows of other tenants are reported exactly like missing ones.
 
 ## rate-limited
@@ -129,6 +130,7 @@ degrading silently:
 - when the shared rate-limit store is down, so requests never go through unthrottled;
 - when no database connection or transaction can be obtained for a request, so nothing runs
   outside its tenant transaction;
+- when object storage cannot be reached (`File storage is temporarily unavailable.`): nothing is recorded for an upload that could not be stored;
 - when the token issuer's signing keys (JWKS) cannot be fetched, so no token can be verified.
   The `detail` is "Authentication is temporarily unavailable." The token may be valid, so
   clients should retry rather than sign the user out.

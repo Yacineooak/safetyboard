@@ -4,6 +4,7 @@ import request from 'supertest';
 import { migrate, seed } from '../../src/db/admin.js';
 import { DEMO_TENANTS } from '../../src/db/seed/demo-data.js';
 import { startPostgres, withClient, type PostgresFixture } from './postgres.js';
+import { startStorage, type StorageFixture } from './storage.js';
 import { createTestApp } from './test-app.js';
 import { bearer } from './tokens.js';
 
@@ -21,6 +22,8 @@ export interface DemoCaller {
 
 export interface DomainFixture {
   readonly db: PostgresFixture;
+  /** Present when started with `{ storage: true }`. */
+  readonly storage: StorageFixture | undefined;
   readonly app: NestExpressApplication;
   readonly callers: ReadonlyMap<string, DemoCaller>;
   /** The caller by email; throws for an unknown one. */
@@ -37,8 +40,13 @@ export interface DomainFixture {
  * PostgreSQL with the migrations and the demo seed, and the real application on it as
  * safetyboard_app. Tokens carry the seeded users' `sub`, tenant and role, as Keycloak's do.
  */
-export async function startDomainApp(): Promise<DomainFixture> {
-  const db = await startPostgres();
+export async function startDomainApp(
+  options: { readonly storage?: boolean; readonly env?: Readonly<Record<string, string>> } = {},
+): Promise<DomainFixture> {
+  const [db, storage] = await Promise.all([
+    startPostgres(),
+    options.storage === true ? startStorage() : Promise.resolve(undefined),
+  ]);
   await migrate(db.ownerUrl);
   await seed(db.ownerUrl);
 
@@ -70,6 +78,8 @@ export async function startDomainApp(): Promise<DomainFixture> {
       DATABASE_POOL_MAX: '5',
       RATE_LIMIT_IP_MAX_REQUESTS: '100000',
       RATE_LIMIT_USER_MAX_REQUESTS: '100000',
+      ...storage?.env,
+      ...options.env,
     },
     redis: { ping: () => Promise.resolve('PONG') },
   });
@@ -82,6 +92,7 @@ export async function startDomainApp(): Promise<DomainFixture> {
 
   return {
     db,
+    storage,
     app,
     callers,
     caller,
@@ -93,7 +104,10 @@ export async function startDomainApp(): Promise<DomainFixture> {
     sql,
     close: async () => {
       await app.close();
-      await db.container.stop().catch(() => undefined);
+      await Promise.all([
+        db.container.stop().catch(() => undefined),
+        storage?.container.stop().catch(() => undefined),
+      ]);
     },
   };
 }

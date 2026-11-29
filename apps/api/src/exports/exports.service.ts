@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+
+import { Injectable, Scope } from '@nestjs/common';
+
+import { AuditTrail } from '../audit/audit-trail.js';
+import { ProblemException } from '../common/problem/problem.exception.js';
+import { ObjectStorage } from '../storage/object-storage.js';
+import { TenantContext } from '../tenancy/tenant-context.js';
+import { CurrentActor } from '../users/current-actor.js';
+import { toCsv } from './csv.js';
+import { MAX_EXPORT_ROWS, type ExportDto, type ExportIncidents } from './exports.schemas.js';
+
+interface IncidentRow {
+  readonly reference: string;
+  readonly title: string;
+  readonly severity: string;
+  readonly status: string;
+  readonly site: string;
+  readonly occurred_at: Date;
+  readonly reported_by: string;
+  readonly assigned_to: string | null;
+  readonly created_at: Date;
+  readonly closed_at: Date | null;
+}
+
+/**
+ * Row-level security scopes every table in the query, and the joins also match on tenant_id,
+ * as the composite foreign keys do. Filters are bound parameters; a NULL one matches all.
+ */
+export const EXPORT_INCIDENTS_SQL = `
+  SELECT i.reference, i.title, i.severity, i.status, s.name AS site, i.occurred_at,
+         r.display_name AS reported_by, a.display_name AS assigned_to, i.created_at, i.closed_at
+    FROM incidents i
+    JOIN sites s ON s.tenant_id = i.tenant_id AND s.id = i.site_id
+    JOIN users r ON r.tenant_id = i.tenant_id AND r.id = i.reported_by
+    LEFT JOIN users a ON a.tenant_id = i.tenant_id AND a.id = i.assigned_to
+   WHERE ($1::text[] IS NULL OR i.status = ANY($1::text[]))
+     AND ($2::text[] IS NULL OR i.severity = ANY($2::text[]))
+     AND ($3::uuid IS NULL OR i.site_id = $3::uuid)
+     AND ($4::timestamptz IS NULL OR i.occurred_at >= $4::timestamptz)
+     AND ($5::timestamptz IS NULL OR i.occurred_at < $5::timestamptz)
+   ORDER BY i.created_at, i.id
+   LIMIT $6`;
+
+const COLUMNS: Parameters<typeof toCsv<IncidentRow>>[0] = [
+  { header: 'reference', value: (row) => row.reference },
+  { header: 'title', value: (row) => row.title },
+  { header: 'severity', value: (row) => row.severity },
+  { header: 'status', value: (row) => row.status },
+  { header: 'site', value: (row) => row.site },
+  { header: 'occurred_at', value: (row) => row.occurred_at },
+  { header: 'reported_by', value: (row) => row.reported_by },
+  { header: 'assigned_to', value: (row) => row.assigned_to },
+  { header: 'created_at', value: (row) => row.created_at },
+  { header: 'closed_at', value: (row) => row.closed_at },
+];
+
+@Injectable({ scope: Scope.REQUEST })
+export class ExportsService {
+  constructor(
+    private readonly tenant: TenantContext,
+    private readonly actor: CurrentActor,
+    private readonly audit: AuditTrail,
+    private readonly storage: ObjectStorage,
+  ) {}
+
+  /**
+   * Builds the CSV of the tenant's matching incidents, stores it in the exports bucket (whose
+   * lifecycle rule deletes it after a day) and returns a presigned URL. The audit entry
+   * commits only once the file is stored.
+   */
+  async exportIncidents(filters: ExportIncidents): Promise<ExportDto> {
+    await this.actor.get();
+    const rows = await this.tenant.manager.query<IncidentRow[]>(EXPORT_INCIDENTS_SQL, [
+      filters.status ?? null,
+      filters.severity ?? null,
+      filters.site_id ?? null,
+      filters.occurred_after ?? null,
+      filters.occurred_before ?? null,
+      MAX_EXPORT_ROWS + 1,
+    ]);
+    if (rows.length > MAX_EXPORT_ROWS) {
+      throw new ProblemException(
+        'unprocessable-content',
+        `More than ${String(MAX_EXPORT_ROWS)} incidents match: narrow the filters.`,
+      );
+    }
+
+    const id = randomUUID();
+    const filename = `incidents-${new Date().toISOString().slice(0, 10)}.csv`;
+    const key = `${this.tenant.tenantId}/exports/${id}.csv`;
+    await this.storage.put(
+      this.storage.exportsBucket,
+      key,
+      toCsv(COLUMNS, rows),
+      'text/csv; charset=utf-8',
+    );
+    const download = await this.storage.presignDownload(this.storage.exportsBucket, key, {
+      filename,
+      contentType: 'text/csv; charset=utf-8',
+      ttlSeconds: this.storage.exportUrlTtlSeconds,
+    });
+    await this.audit.record({
+      action: 'export.created',
+      entityType: 'export',
+      entityId: id,
+      diff: { kind: 'incidents', rows: rows.length, filters },
+    });
+    return {
+      id,
+      rows: rows.length,
+      filename,
+      url: download.url,
+      expires_at: download.expiresAt.toISOString(),
+    };
+  }
+}

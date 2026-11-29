@@ -10,7 +10,7 @@ import { CurrentActor } from '../users/current-actor.js';
 
 export { changesBetween, snapshotOf, type AuditedFields } from './audit-diff.js';
 
-export type AuditEntityType = 'site' | 'incident' | 'corrective_action';
+export type AuditEntityType = 'site' | 'incident' | 'corrective_action' | 'attachment' | 'export';
 
 export type AuditAction =
   | 'site.created'
@@ -21,7 +21,9 @@ export type AuditAction =
   | 'incident.transitioned'
   | 'action.created'
   | 'action.updated'
-  | 'action.completed';
+  | 'action.completed'
+  | 'attachment.created'
+  | 'export.created';
 
 /**
  * Writes audit entries in the request's tenant transaction, so an entry exists exactly when

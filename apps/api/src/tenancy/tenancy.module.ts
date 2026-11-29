@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 
+import { RequestTransactions } from './request-transactions.js';
 import { TenantContext } from './tenant-context.js';
 import { TenantTransactionInterceptor } from './tenant-transaction.interceptor.js';
 import { TenantTransactions } from './tenant-transactions.js';
@@ -10,9 +11,10 @@ import { TenantTransactions } from './tenant-transactions.js';
 @Module({
   providers: [
     TenantTransactions,
+    RequestTransactions,
     TenantContext,
     { provide: APP_INTERCEPTOR, useClass: TenantTransactionInterceptor },
   ],
-  exports: [TenantTransactions, TenantContext],
+  exports: [TenantTransactions, RequestTransactions, TenantContext],
 })
 export class TenancyModule {}

@@ -181,7 +181,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The audit trail of an incident and its corrective actions */
+    /** The audit trail of an incident, its corrective actions and its attachments */
     get: operations['incidentsTimeline'];
     put?: never;
     post?: never;
@@ -261,6 +261,67 @@ export interface paths {
      * @description Managers and admins may complete any action; reporters only their own.
      */
     post: operations['actionsComplete'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List an incident's attachments, oldest first */
+    get: operations['attachmentsList'];
+    put?: never;
+    /**
+     * Attach a PNG, JPEG or PDF file (up to 10 MiB) to an incident
+     * @description multipart/form-data with one part named "file". The type is judged from the content, never from the declared type; a name whose extension contradicts the content is refused. Same permission as editing the incident.
+     */
+    post: operations['attachmentsUpload'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/attachments/{id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A short-lived download URL for an attachment
+     * @description The URL is presigned for this file only and expires after a few minutes.
+     */
+    get: operations['attachmentsDownload'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/exports/incidents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Export incidents as CSV
+     * @description Filters as in the incident list, all optional. Returns a presigned URL to a CSV file (UTF-8, RFC 4180) that expires; the file itself is deleted after a day. Exports have a stricter rate limit than other routes.
+     */
+    post: operations['exportsExportIncidents'];
     delete?: never;
     options?: never;
     head?: never;
@@ -462,7 +523,7 @@ export interface components {
       id: string;
       action: string;
       /** @enum {string} */
-      entity_type: 'incident' | 'corrective_action';
+      entity_type: 'incident' | 'corrective_action' | 'attachment';
       /** Format: uuid */
       entity_id: string;
       actor: {
@@ -540,6 +601,56 @@ export interface components {
     CompleteCorrectiveAction: {
       /** @description The version you read. A stale version gets 409 conflict. */
       version: number;
+    };
+    AttachmentList: {
+      items: components['schemas']['Attachment'][];
+    };
+    Attachment: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      incident_id: string;
+      filename: string;
+      /** @enum {string} */
+      content_type: 'image/png' | 'image/jpeg' | 'application/pdf';
+      size_bytes: number;
+      /** Format: uuid */
+      uploaded_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    Download: {
+      /**
+       * Format: uri
+       * @description Presigned GET URL; it works without other credentials.
+       */
+      url: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    ExportIncidents: {
+      status?: ('reported' | 'investigating' | 'corrective_action' | 'closed' | 'reopened')[];
+      severity?: ('low' | 'medium' | 'high' | 'critical')[];
+      /** Format: uuid */
+      site_id?: string;
+      /** Format: date-time */
+      occurred_after?: string;
+      /** Format: date-time */
+      occurred_before?: string;
+    };
+    Export: {
+      /** Format: uuid */
+      id: string;
+      /** @description Incidents in the file. */
+      rows: number;
+      filename: string;
+      /**
+       * Format: uri
+       * @description Presigned GET URL for the CSV file.
+       */
+      url: string;
+      /** Format: date-time */
+      expires_at: string;
     };
     ProblemDetails: {
       type: string;
@@ -2303,6 +2414,382 @@ export interface operations {
       };
       /** @description Conflict (a stale `version`, a duplicate, or a row still in use), or workflow transition not allowed (invalid-transition, with allowed_transitions). */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Too many requests. Retry-After gives the wait in seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+    };
+  };
+  attachmentsList: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The attachments. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentList'];
+        };
+      };
+      /** @description The request is invalid (validation-error, malformed-request or bad-request). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Forbidden: the caller's roles do not grant this action. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Too many requests. Retry-After gives the wait in seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+    };
+  };
+  attachmentsUpload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The stored attachment. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Attachment'];
+        };
+      };
+      /** @description The request is invalid (validation-error, malformed-request or bad-request). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Forbidden: the caller's roles do not grant this action. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Conflict (a stale `version`, a duplicate, or a row still in use), or workflow transition not allowed (invalid-transition, with allowed_transitions). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Payload too large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Unsupported media type */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Too many requests. Retry-After gives the wait in seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+    };
+  };
+  attachmentsDownload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to download the file. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Download'];
+        };
+      };
+      /** @description The request is invalid (validation-error, malformed-request or bad-request). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Forbidden: the caller's roles do not grant this action. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Too many requests. Retry-After gives the wait in seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+    };
+  };
+  exportsExportIncidents: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExportIncidents'];
+      };
+    };
+    responses: {
+      /** @description The export and where to download it. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Export'];
+        };
+      };
+      /** @description The request is invalid (validation-error, malformed-request or bad-request). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Forbidden: the caller's roles do not grant this action. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['ProblemDetails'];
+        };
+      };
+      /** @description Unprocessable content */
+      422: {
         headers: {
           [name: string]: unknown;
         };

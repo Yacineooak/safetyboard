@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { type ExecutionContext, Injectable } from '@nestjs/common';
+import { type ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
 import { SkipThrottle, ThrottlerGuard, type ThrottlerLimitDetail } from '@nestjs/throttler';
 import type { Response } from 'express';
 
@@ -12,9 +12,21 @@ export const IP_THROTTLER = 'ip';
 /** Counts authenticated requests against their user, keyed on `tenant_id:sub`. */
 export const USER_THROTTLER = 'user';
 
-/** Exempts a route or controller from both limits (health probes). */
+/** Counts requests to export routes against their user, on top of the other two limits. */
+export const EXPORT_THROTTLER = 'export';
+
+const EXPORT_RATE_LIMITED = 'safetyboard:export-rate-limited';
+
+/** Puts a route under the stricter per-user export limit (RATE_LIMIT_EXPORT_MAX_REQUESTS). */
+export const ExportRateLimit = () => SetMetadata(EXPORT_RATE_LIMITED, true);
+
+export function isExportRoute(context: ExecutionContext): boolean {
+  return Reflect.getMetadata(EXPORT_RATE_LIMITED, context.getHandler()) === true;
+}
+
+/** Exempts a route or controller from every limit (health probes). */
 export const SkipAllThrottlers = () =>
-  SkipThrottle({ [IP_THROTTLER]: true, [USER_THROTTLER]: true });
+  SkipThrottle({ [IP_THROTTLER]: true, [USER_THROTTLER]: true, [EXPORT_THROTTLER]: true });
 
 /** The per-user tracker: the same Keycloak user id in two tenants gets two budgets. */
 export function userTrackerOf(request: object): string | undefined {

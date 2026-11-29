@@ -4,9 +4,13 @@ import { ignoreDecoratorMetadata } from './vitest.coverage.js';
 
 const STRICT = { lines: 90, functions: 90, branches: 90, statements: 90 } as const;
 
-/** Domain files whose behaviour depends on PostgreSQL. vitest.config.ts excludes the same. */
+/**
+ * Domain files whose behaviour depends on PostgreSQL or object storage. vitest.config.ts
+ * excludes the same.
+ */
 const DOMAIN_SQL = [
-  'src/{sites,incidents,actions,users}/*.{controller,service}.ts',
+  'src/{sites,incidents,actions,users,attachments,exports}/*.{controller,service}.ts',
+  'src/storage/object-storage.ts',
   'src/users/current-actor.ts',
   'src/audit/audit-trail.ts',
   'src/common/pagination/keyset.ts',
@@ -60,6 +64,9 @@ export default defineConfig({
         'src/users/**': STRICT,
         'src/audit/**': STRICT,
         'src/common/**': STRICT,
+        'src/attachments/**': STRICT,
+        'src/exports/**': STRICT,
+        'src/storage/**': STRICT,
       },
     },
   },

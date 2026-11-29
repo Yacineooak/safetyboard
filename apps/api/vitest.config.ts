@@ -19,10 +19,12 @@ export default defineConfig({
         'src/db/cli/**',
         'src/db/admin.ts',
         'src/db/seed/seed.ts',
-        // Domain code that runs SQL: controllers, services, the actor lookup, the audit writer,
-        // keyset pagination, the idempotency store and reference counters. The integration
-        // suite owns their coverage (test/domain); their pure helpers are unit-tested here.
-        'src/{sites,incidents,actions,users}/*.{controller,service}.ts',
+        // Domain code that runs SQL or talks to object storage: controllers, services, the actor
+        // lookup, the audit writer, keyset pagination, the idempotency store, reference
+        // counters and the S3 client. The integration suite owns their coverage (test/domain);
+        // their pure helpers are unit-tested here.
+        'src/{sites,incidents,actions,users,attachments,exports}/*.{controller,service}.ts',
+        'src/storage/object-storage.ts',
         'src/users/current-actor.ts',
         'src/audit/audit-trail.ts',
         'src/common/pagination/keyset.ts',

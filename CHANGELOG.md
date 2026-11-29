@@ -8,6 +8,25 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Attachments and exports (M6, ADR-0007):
+  - `POST /incidents/{id}/attachments`: one PNG, JPEG or PDF of up to 10 MiB per request.
+    - The type is sniffed from the content; the declared type is ignored.
+    - A name whose extension contradicts the content is refused (415).
+    - Names are sanitized and read as UTF-8.
+    - Keys are random and tenant-prefixed.
+    - Uploading follows the incident edit rule and is audited.
+    - The upload is received before any database connection is held, then authorized, stored and recorded in two short transactions. The object is deleted again if recording fails.
+  - `GET /incidents/{id}/attachments` and `GET /attachments/{id}/download`, which returns a presigned URL that expires and forces a download with the stored name and type. Uploads appear on the incident timeline.
+  - `POST /exports/incidents` (managers and admins):
+    - a filtered CSV of the tenant's incidents (UTF-8 with a BOM, RFC 4180, formula cells neutralized), stored in the exports bucket and returned as an expiring presigned URL;
+    - capped at 10,000 rows, and audited;
+    - a third named throttler, `export`, limits it per user (`RATE_LIMIT_EXPORT_MAX_REQUESTS`).
+  - AWS SDK v3 access to S3-compatible storage. URLs are signed for `S3_PUBLIC_ENDPOINT` while the API stores at `S3_ENDPOINT`, and storage outages answer 503.
+  - `@OutsideTenantTransaction()` and `RequestTransactions.run`, for routes that must not hold a connection for their whole duration.
+  - Tests:
+    - sniffing, names, CSV and presigning in unit tests;
+    - a PostgreSQL + RustFS suite with spoofed and oversized files, URL expiry and tampering, other tenants, export contents, export limits, and a storage outage.
+  - `pnpm stack:verify` runs a real export and downloads it from the host through the public endpoint.
 - Domain modules (M5, ADR-0006):
   - Sites: list, search, create, rename and delete. Writes are for admins; names are unique per tenant, case-insensitively, and a site with incidents cannot be deleted.
   - Incidents: list with filters, search and sorting; report; edit; move through the workflow; read the timeline. `GET /incidents/{id}` includes `open_actions` and the caller's `allowed_transitions`.
@@ -98,6 +117,7 @@ All notable changes to this project are documented here. The format follows
 - The Keycloak demo users have fixed ids in the realm export, so tokens' `sub` matches the seeded `users.keycloak_sub`. Run `docker compose down -v` once to re-import the realm.
 - `pnpm dev` also starts PostgreSQL, runs the migrations and the seed, and adds new variables from `apps/api/.env.example` to an existing `apps/api/.env`.
 - `pnpm dev` also starts Keycloak, whose keys the API needs to verify tokens.
+- `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are new required API variables, and `pnpm dev` also starts the storage service.
 - `RATE_LIMIT_MAX_REQUESTS` is now `RATE_LIMIT_IP_MAX_REQUESTS`. The per-IP limit is one budget across all routes, as documented; the library default had counted each route separately.
 - `AUTH_ISSUER` is a new required API variable (`pnpm dev` adds it to `apps/api/.env`).
 - The tenancy HTTP tests authenticate with signed access tokens instead of a test-only tenant header.

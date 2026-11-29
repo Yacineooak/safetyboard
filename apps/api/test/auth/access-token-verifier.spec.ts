@@ -36,6 +36,9 @@ const config = parseEnv({
   DATABASE_URL: 'postgres://app@127.0.0.1:5439/safetyboard',
   REDIS_URL: 'redis://127.0.0.1:6390',
   AUTH_ISSUER: TEST_ISSUER,
+  S3_ENDPOINT: 'http://127.0.0.1:9009',
+  S3_ACCESS_KEY_ID: 'unused',
+  S3_SECRET_ACCESS_KEY: 'unused',
 });
 
 function verifierWith(keySet: JWTVerifyGetKey = testKeySet): AccessTokenVerifier {

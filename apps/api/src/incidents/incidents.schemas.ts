@@ -136,7 +136,7 @@ export const timelineEntrySchema = z
   .object({
     id: z.string().meta({ description: 'Audit entry id; increases over time.' }),
     action: z.string(),
-    entity_type: z.enum(['incident', 'corrective_action']),
+    entity_type: z.enum(['incident', 'corrective_action', 'attachment']),
     entity_id: z.uuid(),
     actor: z.object({ id: z.uuid(), display_name: z.string() }).nullable(),
     changes: z.record(z.string(), z.unknown()),

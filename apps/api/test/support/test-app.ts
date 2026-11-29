@@ -54,6 +54,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestE
     DATABASE_URL: 'postgres://safetyboard_app@127.0.0.1:5439/safetyboard',
     REDIS_URL: 'redis://127.0.0.1:6390',
     AUTH_ISSUER: TEST_ISSUER,
+    // Never contacted unless a test replaces it with a real endpoint (RustFS in Testcontainers).
+    S3_ENDPOINT: 'http://127.0.0.1:9009',
+    S3_ACCESS_KEY_ID: 'demo-only-test-access',
+    S3_SECRET_ACCESS_KEY: 'demo-only-test-secret',
     ...options.env,
   });
 

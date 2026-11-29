@@ -53,6 +53,20 @@ const envSchema = z.object({
   // set it when the API reaches Keycloak on another host than browsers do (back-channel).
   AUTH_JWKS_URL: httpUrl('the JWKS endpoint').optional(),
   AUTH_CLOCK_TOLERANCE_SECONDS: z.coerce.number().int().min(0).max(60).default(5),
+  RATE_LIMIT_EXPORT_MAX_REQUESTS: z.coerce.number().int().positive().default(5),
+  // S3-compatible object storage (RustFS locally, ADR-0002), reached by the API at S3_ENDPOINT.
+  S3_ENDPOINT: httpUrl('the S3 API'),
+  // The address browsers use for presigned URLs, when it differs (http://localhost:9000 while
+  // the API uses http://storage:9000). The host is part of the signature, so it must be exact.
+  S3_PUBLIC_ENDPOINT: httpUrl('the S3 API as browsers reach it').optional(),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_ACCESS_KEY_ID: z.string().min(1),
+  S3_SECRET_ACCESS_KEY: z.string().min(1),
+  S3_FORCE_PATH_STYLE: booleanString.default(true),
+  S3_ATTACHMENTS_BUCKET: z.string().min(3).max(63).default('safetyboard-attachments'),
+  S3_EXPORTS_BUCKET: z.string().min(3).max(63).default('safetyboard-exports'),
+  ATTACHMENT_URL_TTL_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
+  EXPORT_URL_TTL_SECONDS: z.coerce.number().int().min(1).max(86_400).default(900),
 });
 
 export interface AppConfig {
@@ -75,6 +89,20 @@ export interface AppConfig {
     readonly ipMaxRequests: number;
     /** Per authenticated user (`tenant_id` + `sub`). */
     readonly userMaxRequests: number;
+    /** Per user, on export routes only, on top of the other two. */
+    readonly exportMaxRequests: number;
+  };
+  readonly storage: {
+    readonly endpoint: string;
+    readonly publicEndpoint: string;
+    readonly region: string;
+    readonly accessKeyId: string;
+    readonly secretAccessKey: string;
+    readonly forcePathStyle: boolean;
+    readonly attachmentsBucket: string;
+    readonly exportsBucket: string;
+    readonly attachmentUrlTtlSeconds: number;
+    readonly exportUrlTtlSeconds: number;
   };
   readonly auth: {
     readonly issuer: string;
@@ -126,6 +154,19 @@ export function parseEnv(env: Env): AppConfig {
       windowSeconds: e.RATE_LIMIT_WINDOW_SECONDS,
       ipMaxRequests: e.RATE_LIMIT_IP_MAX_REQUESTS,
       userMaxRequests: e.RATE_LIMIT_USER_MAX_REQUESTS,
+      exportMaxRequests: e.RATE_LIMIT_EXPORT_MAX_REQUESTS,
+    },
+    storage: {
+      endpoint: e.S3_ENDPOINT,
+      publicEndpoint: e.S3_PUBLIC_ENDPOINT ?? e.S3_ENDPOINT,
+      region: e.S3_REGION,
+      accessKeyId: e.S3_ACCESS_KEY_ID,
+      secretAccessKey: e.S3_SECRET_ACCESS_KEY,
+      forcePathStyle: e.S3_FORCE_PATH_STYLE,
+      attachmentsBucket: e.S3_ATTACHMENTS_BUCKET,
+      exportsBucket: e.S3_EXPORTS_BUCKET,
+      attachmentUrlTtlSeconds: e.ATTACHMENT_URL_TTL_SECONDS,
+      exportUrlTtlSeconds: e.EXPORT_URL_TTL_SECONDS,
     },
     auth: {
       issuer: e.AUTH_ISSUER,

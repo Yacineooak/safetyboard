@@ -23,6 +23,9 @@ const config = parseEnv({
   DATABASE_URL: 'postgres://127.0.0.1:5432/safetyboard',
   REDIS_URL: 'redis://127.0.0.1:6379',
   AUTH_ISSUER: 'http://127.0.0.1:8080/realms/safetyboard',
+  S3_ENDPOINT: 'http://127.0.0.1:9000',
+  S3_ACCESS_KEY_ID: 'export-only',
+  S3_SECRET_ACCESS_KEY: 'export-only',
 });
 const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
   logger: false,

@@ -138,7 +138,9 @@ export class IncidentsController {
 
   @Get(':id/timeline')
   @RequireCapability('read')
-  @ApiOperation({ summary: 'The audit trail of an incident and its corrective actions' })
+  @ApiOperation({
+    summary: 'The audit trail of an incident, its corrective actions and its attachments',
+  })
   @ApiOkResponse({ description: 'Oldest entry first.', standardSchema: timelineSchema })
   @ApiProblemResponses(400, 404)
   timeline(@Param('id', { schema: idParam }) id: string): Promise<Timeline> {

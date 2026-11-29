@@ -8,6 +8,9 @@ const minimal = {
   DATABASE_URL: 'postgres://safetyboard_app:pw@localhost:5433/safetyboard',
   REDIS_URL: 'redis://default:pw@localhost:6379/0',
   AUTH_ISSUER: ISSUER,
+  S3_ENDPOINT: 'http://storage:9000',
+  S3_ACCESS_KEY_ID: 'access',
+  S3_SECRET_ACCESS_KEY: 'secret',
 };
 
 function issuesOf(
@@ -32,7 +35,24 @@ describe('parseEnv', () => {
       database: { url: minimal.DATABASE_URL, poolMax: 10, statementTimeoutMs: 10_000 },
       redis: { url: minimal.REDIS_URL },
       http: { trustProxy: false, bodyLimit: '100kb' },
-      rateLimit: { windowSeconds: 60, ipMaxRequests: 300, userMaxRequests: 120 },
+      rateLimit: {
+        windowSeconds: 60,
+        ipMaxRequests: 300,
+        userMaxRequests: 120,
+        exportMaxRequests: 5,
+      },
+      storage: {
+        endpoint: 'http://storage:9000',
+        publicEndpoint: 'http://storage:9000',
+        region: 'us-east-1',
+        accessKeyId: 'access',
+        secretAccessKey: 'secret',
+        forcePathStyle: true,
+        attachmentsBucket: 'safetyboard-attachments',
+        exportsBucket: 'safetyboard-exports',
+        attachmentUrlTtlSeconds: 300,
+        exportUrlTtlSeconds: 900,
+      },
       auth: {
         issuer: ISSUER,
         audience: 'safetyboard-api',
@@ -68,7 +88,12 @@ describe('parseEnv', () => {
     expect(config.port).toBe(4100);
     expect(config.database).toMatchObject({ poolMax: 4, statementTimeoutMs: 2500 });
     expect(config.log.pretty).toBe(true);
-    expect(config.rateLimit).toEqual({ windowSeconds: 10, ipMaxRequests: 5, userMaxRequests: 3 });
+    expect(config.rateLimit).toEqual({
+      windowSeconds: 10,
+      ipMaxRequests: 5,
+      userMaxRequests: 3,
+      exportMaxRequests: 5,
+    });
     expect(config.auth.clockToleranceSeconds).toBe(0);
   });
 
@@ -85,12 +110,30 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...minimal, TRUST_PROXY: raw }).http.trustProxy).toEqual(expected);
   });
 
-  it('requires DATABASE_URL, REDIS_URL and AUTH_ISSUER', () => {
+  it('requires the database, Redis, issuer and storage settings', () => {
     expect(issuesOf({})).toEqual([
       expect.stringMatching(/^DATABASE_URL: /),
       expect.stringMatching(/^REDIS_URL: /),
       expect.stringMatching(/^AUTH_ISSUER: /),
+      expect.stringMatching(/^S3_ENDPOINT: /),
+      expect.stringMatching(/^S3_ACCESS_KEY_ID: /),
+      expect.stringMatching(/^S3_SECRET_ACCESS_KEY: /),
     ]);
+  });
+
+  it('signs download URLs for the public storage address when it differs', () => {
+    const config = parseEnv({
+      ...minimal,
+      S3_PUBLIC_ENDPOINT: 'http://localhost:9000',
+      S3_FORCE_PATH_STYLE: 'false',
+      ATTACHMENT_URL_TTL_SECONDS: '60',
+    });
+    expect(config.storage).toMatchObject({
+      endpoint: 'http://storage:9000',
+      publicEndpoint: 'http://localhost:9000',
+      forcePathStyle: false,
+      attachmentUrlTtlSeconds: 60,
+    });
   });
 
   it('accepts postgresql:// URLs with driver options', () => {
@@ -114,6 +157,9 @@ describe('parseEnv', () => {
     ['AUTH_ISSUER', 'ftp://keycloak/realms/safetyboard'],
     ['AUTH_JWKS_URL', 'file:///etc/jwks.json'],
     ['AUTH_CLOCK_TOLERANCE_SECONDS', '120'],
+    ['S3_ENDPOINT', 's3.example.com'],
+    ['ATTACHMENT_URL_TTL_SECONDS', '0'],
+    ['EXPORT_URL_TTL_SECONDS', '100000'],
   ])('rejects %s=%j', (name, value) => {
     expect(issuesOf({ ...minimal, [name]: value })).toEqual([
       expect.stringMatching(new RegExp(`^${name}: `)),
@@ -121,7 +167,7 @@ describe('parseEnv', () => {
   });
 
   it('reports every invalid variable at once', () => {
-    expect(issuesOf({ PORT: '0', LOG_LEVEL: 'loud' })).toHaveLength(5);
+    expect(issuesOf({ PORT: '0', LOG_LEVEL: 'loud' })).toHaveLength(8);
   });
 
   it('never echoes values, which may be secrets, in error messages', () => {
