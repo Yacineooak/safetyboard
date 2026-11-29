@@ -7,6 +7,9 @@ import type { SessionData } from './session-data';
 
 const currentSession = vi.hoisted(() => vi.fn<() => Promise<SessionData | undefined>>());
 vi.mock('./session', () => ({ currentSession }));
+vi.mock('next/headers', () => ({
+  headers: () => Promise.resolve(new Headers({ 'x-forwarded-for': '203.0.113.7' })),
+}));
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => {
     throw new Error(`redirect:${path}`);
@@ -51,5 +54,7 @@ describe('the data access layer', () => {
 
     expect(calls[0]?.url).toBe(`${TEST_ENV.API_INTERNAL_URL}/api/v1/kpis`);
     expect(calls[0]?.headers.get('authorization')).toBe('Bearer access-token-1');
+    // The browser's address, for the API's per-IP limit.
+    expect(calls[0]?.headers.get('x-forwarded-for')).toBe('203.0.113.7');
   });
 });

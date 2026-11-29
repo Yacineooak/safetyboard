@@ -98,7 +98,7 @@ The session holds the three tokens, their expiries, the CSRF token and a narrow 
 - **About 5.5 KB of cookies on every request** to the web origin, under common proxy limits (nginx 8 KB).
 - **Refresh coordination is per process.** With several web instances, a request that lands on another instance inside the 30-second window would try the spent refresh token, and that user would be signed out. Sticky sessions, or a shared lock in Redis, would remove this. One instance is the deployment here.
 - **Rotating `SESSION_SECRET`** signs everyone out. iron-session accepts numbered secrets for rotation without that, if it is ever needed.
-- **The API sees every BFF request from the web container's address.** Per-IP rate limits need `TRUST_PROXY` set to that address and the BFF forwarding the client's IP (M11).
+- **The API sees every BFF request from the web container's address.** Since M10, the BFF forwards the browser's address in `X-Forwarded-For` (from the proxy route and from Server Components), and the compose API trusts the private-network hop (`TRUST_PROXY=uniquelocal`). Without this, every user shared one per-IP budget. On one machine every browser still comes from the same host address, so the compose stack also widens both budgets (see local-development.md). A browser can send its own `X-Forwarded-For`, which Next.js keeps. That gains it a fresh per-IP budget at most: it is still signed in and limited per user. Deployments should put a proxy that overwrites the header in front of the web app, and name the BFF's exact address in `TRUST_PROXY`.
 
 ## Verification
 

@@ -21,8 +21,8 @@ export const metadata: Metadata = { title: 'Corrective actions' };
 
 const VIEW_LABELS: Record<BoardView, string> = { mine: 'Mine', overdue: 'Overdue', all: 'All' };
 
-/** Incidents named on the board are looked up once each, up to this many. */
-const MAX_INCIDENT_LOOKUPS = 50;
+/** The board names incidents from one page of the most recently updated ones. */
+const INCIDENT_LOOKUP_LIMIT = 100;
 
 async function Tabs({
   searchParams,
@@ -64,20 +64,21 @@ async function Board({
     getActor(),
     getMembers(),
   ]);
-  const ids = [...new Set(page.items.map((action) => action.incident_id))].slice(
-    0,
-    MAX_INCIDENT_LOOKUPS,
-  );
-  const found = await Promise.all(
-    ids.map((id) => api.GET('/api/v1/incidents/{id}', { params: { path: { id } } })),
-  );
+  // One list call names the incidents (the most recently updated ones), rather than one
+  // lookup per incident: every API call counts against the user's rate limit.
+  const recent = await api
+    .GET('/api/v1/incidents', {
+      params: { query: { limit: INCIDENT_LOOKUP_LIMIT, sort: '-updated_at' } },
+    })
+    .then(unwrap);
+  const named = new Set(page.items.map((action) => action.incident_id));
   const incidents: Record<string, IncidentRef> = {};
-  for (const { data } of found) {
-    if (data !== undefined) {
-      incidents[data.id] = {
-        reference: data.reference,
-        title: data.title,
-        closed: data.status === 'closed',
+  for (const incident of recent.items) {
+    if (named.has(incident.id)) {
+      incidents[incident.id] = {
+        reference: incident.reference,
+        title: incident.title,
+        closed: incident.status === 'closed',
       };
     }
   }

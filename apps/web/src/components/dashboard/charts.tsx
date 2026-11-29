@@ -91,7 +91,13 @@ export function SeverityTrendChart({ data }: { readonly data: readonly WeekCount
           height="100%"
           initialDimension={{ width: 600, height: 256 }}
         >
-          <BarChart data={[...data]} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+          <BarChart
+            data={[...data]}
+            margin={{ top: 8, right: 8, bottom: 0, left: -16 }}
+            // The table below is the accessible version; Recharts' keyboard layer would make
+            // the hidden chart focusable.
+            accessibilityLayer={false}
+          >
             <CartesianGrid vertical={false} stroke="var(--sb-color-border)" />
             <XAxis
               dataKey="week"
@@ -156,6 +162,7 @@ export function SitesChart({
           <BarChart
             data={[...data]}
             layout="vertical"
+            accessibilityLayer={false}
             margin={{ top: 8, right: 16, bottom: 0, left: 8 }}
           >
             <CartesianGrid horizontal={false} stroke="var(--sb-color-border)" />

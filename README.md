@@ -13,9 +13,10 @@ A multi-tenant web application for reporting safety incidents and tracking corre
 > - attachments and exports (M6): uploads to S3-compatible storage validated by content sniffing and size, presigned expiring downloads, and rate-limited CSV exports with formula injection neutralized;
 > - background jobs and live events (M7): a separate BullMQ worker for nightly KPIs, overdue-action reminders by email and asynchronous CSV exports, with retries, a dead-letter queue and graceful shutdown, plus a tenant-scoped server-sent event stream fed through Redis and resumable with `Last-Event-ID`;
 > - the web foundation and BFF sign-in (M8): Authorization Code + PKCE through Next.js route handlers, tokens sealed in httpOnly `__Host-` cookies and refreshed server-side, CSRF protection, sign-out at Keycloak, a design-token system with light and dark themes, and the app shell;
-> - the web features (M9): dashboard with live activity and charts, incidents (list with saved filters, report, detail, workflow, timeline), corrective actions (optimistic updates, board), attachments, CSV export, sites, people and settings.
+> - the web features (M9): dashboard with live activity and charts, incidents (list with saved filters, report, detail, workflow, timeline), corrective actions (optimistic updates, board), attachments, CSV export, sites, people and settings;
+> - end-to-end and accessibility tests (M10): Playwright suites per role against the compose stack (lifecycle, tenant isolation, uploads, export) and axe on every page, in CI.
 >
-> End-to-end tests, security hardening and the release come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> Security hardening, infrastructure checks and the release come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 

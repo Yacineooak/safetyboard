@@ -5,12 +5,17 @@
  * (the BFF sets its own from the session).
  */
 
-/** Request headers the API needs from the browser. */
+/**
+ * Request headers the API needs from the browser. `x-forwarded-for` carries the browser's
+ * address (Next sets it from the connection), so the API's per-IP rate limit counts each
+ * client rather than the BFF as one: the API trusts this hop (`TRUST_PROXY`).
+ */
 const FORWARDED_REQUEST_HEADERS = [
   'accept',
   'content-type',
   'idempotency-key',
   'last-event-id',
+  'x-forwarded-for',
   'x-request-id',
 ] as const;
 

@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- End-to-end and accessibility tests (M10):
+  - Playwright suites in `e2e/` (`pnpm test:e2e`) against the full compose stack, with every test signing in through Keycloak:
+    - sign-in per role, with what each role is offered, no token readable by scripts, the return path, and sign-out at Keycloak;
+    - the incident lifecycle across four people: report, investigate, assign an action, complete it, close, reopen as admin. The manager's open page updates by live events;
+    - tenant isolation through the UI and the BFF: another organization's incident is not found by URL, search or API, and cannot be changed;
+    - upload rules: accepted files, content sniffing, client-side size and type checks, downloads;
+    - CSV export: the download, its filter, formula neutralization.
+  - axe (WCAG 2.1 A/AA) on every main page, in light and dark, desktop and phone: zero serious or critical violations. A keyboard skip-link check too.
+  - `.github/workflows/e2e.yml`: builds the stack, runs the suites, and uploads the report, traces, videos and container logs when a test fails.
 - Web features (M9, ADR-0010):
   - **Dashboard:** key figures from the nightly aggregation (counting up), a 12-week severity trend and incidents by site (Recharts, each with a data table for screen readers), and a live activity feed.
   - **Incidents:** a filterable, sortable, paged list whose view is saved in the URL; reporting with inline validation and an Idempotency-Key; a detail page with editing, the workflow moves the API allows (closing and reopening ask first), corrective actions, attachments and a timeline from the audit trail.
@@ -154,6 +163,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The BFF forwards each browser's address (`X-Forwarded-For`) to the API, and the compose API trusts its private network (`TRUST_PROXY=uniquelocal`). Before, every user shared the BFF's one per-IP rate-limit budget.
+- The compose API allows 3000 requests a minute per IP and 600 per user (`RATE_LIMIT_*` overrides them). On one machine every browser and every end-to-end worker comes from the same address, and the suite exhausted the defaults (300 and 120), which are unchanged.
+- The actions board names its incidents with one list call instead of one call per incident.
+- Accessibility fixes found by the axe suite:
+  - the dashboard charts are no longer focusable inside their hidden wrapper; the data tables beside them stay the accessible version;
+  - the user menu is one link, named by the person's name and roles, which phones read out too.
+- `pnpm stack:verify` follows every page of the incident list.
 - The web container needs the BFF settings (`APP_ORIGIN`, `API_INTERNAL_URL`, `OIDC_*`, `SESSION_SECRET`; compose sets demo-only values), and its healthcheck uses `/api/health`. `pnpm dev` creates `apps/web/.env.local` from `apps/web/.env.example`.
 - CSV exports are asynchronous: `POST /exports/incidents` answers `202` with an export id, and `GET /exports/{id}` reports its progress and, once it is complete, a presigned URL. Exports over 10,000 rows stop at 10,000 with `truncated: true` instead of failing with `422`. Exports need the worker running.
 - `pnpm dev` also starts Mailpit, whose SMTP port is now published on `127.0.0.1:1025` for `pnpm dev:worker`. The worker's variables (`SMTP_URL` and the schedules) are added to `apps/api/.env`; the API ignores them.

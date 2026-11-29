@@ -254,7 +254,8 @@ security, you see every tenant's rows.
 
   The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. A `429` carries `Retry-After`. Health probes are exempt.
 
-- **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF (M8), every browser request reaches the API from the BFF's address. So the BFF must forward the browser's address in `X-Forwarded-For`, and `TRUST_PROXY` must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. With the default (`false`), all BFF traffic shares one per-IP budget, and only the per-user limit tells users apart.
+- **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF, every browser request reaches the API from the BFF's address, so the BFF forwards the browser's address in `X-Forwarded-For`. `TRUST_PROXY` must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. The compose API trusts its private network (`uniquelocal`); `pnpm dev` keeps `false`, so there all browsers share one per-IP budget and only the per-user limit tells users apart.
+- **Compose budgets.** On one machine every browser, and every end-to-end worker, reaches the API from the same host address. So the compose API allows 3000 requests a minute per IP and 600 per user, instead of the defaults of 300 and 120. Set `RATE_LIMIT_IP_MAX_REQUESTS` or `RATE_LIMIT_USER_MAX_REQUESTS` before `docker compose up` to change them. Deployments start from the defaults.
 - **Domain endpoints** ([ADR-0006](adr/0006-domain-api.md)). The full contract is at `/api/docs`.
 
   | Resource           | Endpoints                                                                                                              |
@@ -300,6 +301,27 @@ the same Redis as the API:
   ```sh
   curl -N -H "Authorization: Bearer $TOKEN" http://localhost:4000/api/v1/events
   ```
+
+## End-to-end tests
+
+The Playwright suites in `e2e/` run against the compose stack: real sign-in through Keycloak,
+the BFF, the API, the worker and storage, nothing mocked.
+
+```sh
+docker compose up -d --build --wait
+pnpm --filter @safetyboard/e2e exec playwright install chromium   # once
+pnpm test:e2e                                                      # about two minutes
+pnpm --filter @safetyboard/e2e exec playwright show-report         # after a failure
+```
+
+- **Suites:**
+  - `auth`: sign-in per role, no token readable by scripts, return paths, sign-out;
+  - `incident-lifecycle`: report to closure across four people, live updates, the admin reopening;
+  - `tenant-isolation`: another organization, through the UI and the BFF;
+  - `uploads` and `export`: the file rules and the CSV download;
+  - `a11y`: axe on every main page, light and dark, desktop and phone.
+- **Test data:** every test signs in in its own browser context and creates its own synthetic data, with unique titles. Runs add incidents to the local demo tenants; `docker compose down -v` resets them.
+- **Failures:** traces, videos and screenshots are kept for failed tests in `e2e/test-results`; CI uploads them as artifacts (`e2e.yml`).
 
 ## Troubleshooting
 

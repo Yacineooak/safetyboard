@@ -845,12 +845,21 @@ check(
 const ownIncidents = psql(`select id from incidents where tenant_id = '${sampleTenant}'`)
   .map(([id]) => id)
   .sort();
-const listed = await asSample('/incidents?limit=100');
+// Every page of the list (the end-to-end suites add incidents run after run).
+const listedIds = [];
+let listed;
+let nextCursor;
+do {
+  listed = await asSample(
+    `/incidents?limit=100${nextCursor ? `&cursor=${encodeURIComponent(nextCursor)}` : ''}`,
+  );
+  listedIds.push(...(listed.json?.items ?? []).map((i) => i.id));
+  nextCursor = listed.json?.next_cursor;
+} while (listed.status === 200 && nextCursor);
 check(
   "GET /incidents lists exactly the caller's tenant's incidents",
-  listed.status === 200 &&
-    JSON.stringify(listed.json?.items?.map((i) => i.id).sort()) === JSON.stringify(ownIncidents),
-  `${listed.status}, ${listed.json?.items?.length} of ${ownIncidents.length}`,
+  listed.status === 200 && JSON.stringify(listedIds.sort()) === JSON.stringify(ownIncidents),
+  `${listed.status}, ${listedIds.length} of ${ownIncidents.length}`,
 );
 
 const [firstOwn] = ownIncidents;

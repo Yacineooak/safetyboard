@@ -1,5 +1,6 @@
 import type { Role } from '@safetyboard/shared';
 import Link from 'next/link';
+import { Fragment } from 'react';
 
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -25,25 +26,25 @@ export function UserMenu({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <Link
-        href="/settings"
-        className="flex items-center gap-3 rounded-md"
-        aria-label={`${name}: settings`}
-      >
+      {/*
+        One link, named by what it shows: the name and roles, read out on phones too, where
+        only the avatar is visible.
+      */}
+      <Link href="/settings" className="group flex min-w-0 items-center gap-3 rounded-md">
         <Avatar name={name} />
-      </Link>
-      <div className="hidden min-w-0 flex-col sm:flex">
-        <Link href="/settings" className="truncate text-sm font-medium hover:underline">
-          {name}
-        </Link>
-        <span className="flex gap-1">
-          {roles.map((role) => (
-            <Badge key={role} className="px-1.5 py-0 text-[0.6875rem]">
-              {ROLE_LABELS[role]}
-            </Badge>
-          ))}
+        <span className="sr-only sm:not-sr-only sm:flex sm:min-w-0 sm:flex-col">
+          <span className="truncate text-sm font-medium group-hover:underline">{name}</span>{' '}
+          <span className="flex gap-1">
+            {roles.map((role, index) => (
+              // The spaces keep the words apart in the link's name; flex layout drops them.
+              <Fragment key={role}>
+                {index > 0 ? ' ' : null}
+                <Badge className="px-1.5 py-0 text-[0.6875rem]">{ROLE_LABELS[role]}</Badge>
+              </Fragment>
+            ))}
+          </span>
         </span>
-      </div>
+      </Link>
       <form action="/api/auth/logout" method="post">
         <input type="hidden" name={CSRF_FIELD} value={csrfToken} />
         <Button type="submit" variant="secondary" size="sm">

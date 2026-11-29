@@ -42,6 +42,7 @@ describe('forwardedRequestHeaders', () => {
         'idempotency-key': 'key-1',
         'last-event-id': '1-0',
         'x-request-id': 'req-1',
+        'x-forwarded-for': '203.0.113.7',
         cookie: '__Host-sb-session.0=sealed',
         authorization: 'Bearer forged',
         'x-csrf-token': 'csrf',
@@ -55,6 +56,7 @@ describe('forwardedRequestHeaders', () => {
       'content-type': 'application/json',
       'idempotency-key': 'key-1',
       'last-event-id': '1-0',
+      'x-forwarded-for': '203.0.113.7',
       'x-request-id': 'req-1',
     });
   });
