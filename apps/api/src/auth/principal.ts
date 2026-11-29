@@ -46,6 +46,18 @@ export function principalOf(request: object): Principal | undefined {
   return principals.get(request);
 }
 
+/**
+ * The principal of a request that must have one. Reachable without one only from a route that
+ * does not authenticate its caller (`@Public()`), where asking for the caller is a bug: 500.
+ */
+export function requirePrincipal(request: object): Principal {
+  const principal = principals.get(request);
+  if (principal === undefined) {
+    throw new Error('The caller was asked for on a route that does not authenticate them');
+  }
+  return principal;
+}
+
 export function setAuthenticationFailure(request: object, failure: AuthenticationFailure): void {
   failures.set(request, failure);
 }

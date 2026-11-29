@@ -19,6 +19,7 @@ const TENANT_TABLES = [
   'audit_log',
   'corrective_actions',
   'idempotency_keys',
+  'incident_reference_counters',
   'incidents',
   'kpi_daily',
   'sites',
@@ -292,6 +293,8 @@ describe('database roles and privileges', () => {
       audit_log: 'INSERT,SELECT',
       corrective_actions: crud,
       idempotency_keys: crud,
+      // Counters are only ever incremented.
+      incident_reference_counters: 'INSERT,SELECT,UPDATE',
       incidents: crud,
       kpi_daily: 'INSERT,SELECT,UPDATE',
       sites: crud,

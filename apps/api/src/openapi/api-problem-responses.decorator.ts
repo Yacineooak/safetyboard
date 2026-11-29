@@ -9,7 +9,7 @@ const DESCRIPTIONS: Readonly<Record<number, string>> = {
   401: `${PROBLEM_TYPES.unauthorized.title}: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason.`,
   403: `${PROBLEM_TYPES.forbidden.title}: the caller's roles do not grant this action.`,
   404: PROBLEM_TYPES['not-found'].title,
-  409: PROBLEM_TYPES.conflict.title,
+  409: `${PROBLEM_TYPES.conflict.title} (a stale \`version\`, a duplicate, or a row still in use), or ${PROBLEM_TYPES['invalid-transition'].title.toLowerCase()} (invalid-transition, with allowed_transitions).`,
   413: PROBLEM_TYPES['payload-too-large'].title,
   415: PROBLEM_TYPES['unsupported-media-type'].title,
   422: PROBLEM_TYPES['unprocessable-content'].title,

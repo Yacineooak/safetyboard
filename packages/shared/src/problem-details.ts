@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { incidentStatusSchema } from './domain.js';
+
 /**
  * Stable identifiers for every error the API returns (RFC 9457 `type`). Each one is
  * documented under the matching heading of docs/api/problems.md, which the URI points to.
@@ -16,6 +18,7 @@ export const PROBLEM_TYPES = {
   'not-found': { status: 404, title: 'Not found' },
   'method-not-allowed': { status: 405, title: 'Method not allowed' },
   conflict: { status: 409, title: 'Conflict' },
+  'invalid-transition': { status: 409, title: 'Workflow transition not allowed' },
   'payload-too-large': { status: 413, title: 'Payload too large' },
   'unsupported-media-type': { status: 415, title: 'Unsupported media type' },
   'unprocessable-content': { status: 422, title: 'Unprocessable content' },
@@ -48,5 +51,7 @@ export const problemDetailsSchema = z.object({
   request_id: z.string(),
   errors: z.array(problemFieldErrorSchema).optional(),
   checks: z.record(z.string(), z.unknown()).optional(),
+  /** For `invalid-transition`: the statuses the caller may move the incident to instead. */
+  allowed_transitions: z.array(incidentStatusSchema).optional(),
 });
 export type ProblemDetails = z.infer<typeof problemDetailsSchema>;

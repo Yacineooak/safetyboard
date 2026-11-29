@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import type { DestinationStream } from 'pino';
 
+import { ActionsModule } from './actions/actions.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AuthenticationGuard } from './auth/authentication.guard.js';
 import { AuthorizationGuard } from './auth/authorization.guard.js';
@@ -12,10 +13,13 @@ import { ConfigModule } from './config/config.module.js';
 import type { AppConfig } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { IncidentsModule } from './incidents/incidents.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { SitesModule } from './sites/sites.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 import { RequestThrottlerGuard } from './throttling/request-throttler.guard.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
+import { UsersModule } from './users/users.module.js';
 
 export interface AppModuleOptions {
   /** Where log lines are written; defaults to stdout. Tests pass a capture stream. */
@@ -36,6 +40,10 @@ export class AppModule {
         ThrottlingModule,
         AuthModule,
         HealthModule,
+        UsersModule,
+        SitesModule,
+        IncidentsModule,
+        ActionsModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },

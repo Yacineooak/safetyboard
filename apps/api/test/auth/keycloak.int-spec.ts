@@ -152,6 +152,8 @@ describe('the API with real Keycloak tokens', () => {
       sub: user?.id,
       tenant_id: '5de35dab-80d5-4903-85bc-3be5d3c93421',
       roles: ['manager'],
+      // This suite runs without PostgreSQL, so there is no profile to find.
+      user_id: null,
     });
   });
 

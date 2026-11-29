@@ -3,6 +3,7 @@ import { AuditLogEntry } from './audit-log-entry.entity.js';
 import { CorrectiveAction } from './corrective-action.entity.js';
 import { IdempotencyKey } from './idempotency-key.entity.js';
 import { Incident } from './incident.entity.js';
+import { IncidentReferenceCounter } from './incident-reference-counter.entity.js';
 import { KpiDaily } from './kpi-daily.entity.js';
 import { Site } from './site.entity.js';
 import { Tenant } from './tenant.entity.js';
@@ -14,6 +15,7 @@ export {
   CorrectiveAction,
   IdempotencyKey,
   Incident,
+  IncidentReferenceCounter,
   KpiDaily,
   Site,
   Tenant,
@@ -34,4 +36,5 @@ export const ENTITIES = [
   AuditLogEntry,
   KpiDaily,
   IdempotencyKey,
+  IncidentReferenceCounter,
 ] as const;

@@ -44,7 +44,7 @@ Unknown properties are rejected rather than ignored.
 
 ## bad-request
 
-`400`. The request was rejected for a reason not covered by a more specific type.
+`400`. The request was rejected for a reason not covered by a more specific type, for example a malformed `Idempotency-Key` header.
 
 ## unauthorized
 
@@ -59,11 +59,11 @@ The response carries an [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#sectio
 
 ## forbidden
 
-`403`. The caller is authenticated, but their roles do not grant the action in the role matrix ([ADR-0005](../adr/0005-api-authentication-and-authorization.md)). It is also the answer for conditional permissions that fail on the resource, for example a reporter editing someone else's incident.
+`403`. The caller is authenticated, but their roles do not grant the action in the role matrix ([ADR-0005](../adr/0005-api-authentication-and-authorization.md)). It is also the answer for conditional permissions that fail on the resource, for example a reporter editing someone else's incident, and for a valid token whose user has no profile in the tenant (`Your account has no profile in this tenant.`).
 
 ## not-found
 
-`404`. No resource exists at this path, or it is not visible to the caller's tenant.
+`404`. No resource exists at this path, or it belongs to another tenant: both answers are identical, so ids of other tenants reveal nothing.
 
 ## method-not-allowed
 
@@ -71,7 +71,31 @@ The response carries an [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#sectio
 
 ## conflict
 
-`409`. The request conflicts with the current state of the resource, for example a stale `version`.
+`409`. The request conflicts with the current state of the resource:
+
+- a stale `version`: someone changed the incident or action since you read it. Reload it and apply your change again;
+- a duplicate, such as a site name already used in your tenant (names compare case-insensitively);
+- a row still in use, such as a site that has incidents;
+- a closed incident, whose fields and corrective actions are read-only until an admin reopens it;
+- a final corrective action: `done` and `cancelled` actions cannot change status.
+
+## invalid-transition
+
+`409`. The incident workflow has no such move from the current status, or the incident cannot close yet because corrective actions are still open. `allowed_transitions` lists the statuses the caller may move the incident to instead, possibly none:
+
+```json
+{
+  "type": "https://github.com/Yacineooak/safetyboard/blob/main/docs/api/problems.md#invalid-transition",
+  "title": "Workflow transition not allowed",
+  "status": 409,
+  "detail": "An incident that is reported cannot move to closed.",
+  "allowed_transitions": ["investigating"],
+  "instance": "/api/v1/incidents/3f1c8a0e-9a8f-4c2b-b0b1-2f6b9a7d1e55/transitions",
+  "request_id": "6f1d1c8e-3b0e-4c47-9d0b-1f7a2f0c9e21"
+}
+```
+
+The workflow is `reported → investigating → corrective_action → closed`, plus `closed → reopened → investigating` for admins ([ADR-0006](../adr/0006-domain-api.md)). A move the caller's roles do not allow on this incident is `403 forbidden` instead.
 
 ## payload-too-large
 
@@ -83,7 +107,10 @@ The response carries an [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#sectio
 
 ## unprocessable-content
 
-`422`. The request is well-formed but cannot be applied, for example an idempotency key reused with a different body.
+`422`. The request is well-formed but cannot be applied:
+
+- an `Idempotency-Key` reused with a different body, or by another user;
+- a reference to a row that does not exist in your tenant, such as a `site_id`, `assigned_to` or `owner_id`. `errors` points at the field. Rows of other tenants are reported exactly like missing ones.
 
 ## rate-limited
 

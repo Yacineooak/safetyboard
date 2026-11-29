@@ -8,6 +8,7 @@ import {
   AccessTokenVerifier,
   createAccessTokenKeySet,
 } from './access-token-verifier.js';
+import { UsersModule } from '../users/users.module.js';
 import { MeController } from './me.controller.js';
 import { RouteAccessAudit } from './route-access-audit.js';
 
@@ -17,7 +18,7 @@ import { RouteAccessAudit } from './route-access-audit.js';
  * authorization.
  */
 @Module({
-  imports: [DiscoveryModule],
+  imports: [DiscoveryModule, UsersModule],
   controllers: [MeController],
   providers: [
     {

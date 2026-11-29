@@ -1,7 +1,9 @@
 import { HttpException } from '@nestjs/common';
 import { PROBLEM_TYPES, type ProblemDetails, type ProblemSlug } from '@safetyboard/shared';
 
-export type ProblemExtensions = Partial<Pick<ProblemDetails, 'errors' | 'checks'>>;
+export type ProblemExtensions = Partial<
+  Pick<ProblemDetails, 'errors' | 'checks' | 'allowed_transitions'>
+>;
 
 /**
  * An error that maps one-to-one onto an RFC 9457 problem type. Throw it from application code;

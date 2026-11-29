@@ -8,9 +8,10 @@ A multi-tenant web application for reporting safety incidents and tracking corre
 > - the local Docker stack with Keycloak, PostgreSQL, Redis, S3 storage and Mailpit (M1);
 > - the API foundation (M2): validated configuration, structured JSON logs with request ids, RFC 9457 errors, health checks, Redis-backed rate limiting, and an OpenAPI contract with a generated typed client;
 > - the database layer (M3): migrations for every table, tenant isolation enforced by PostgreSQL row-level security, one tenant-scoped transaction per request, a seed with two demo tenants, and a Testcontainers isolation suite;
-> - authentication and authorization (M4): Keycloak access tokens verified against a cached JWKS, the tenant taken from the token only, deny-by-default access policies on every route, the role matrix with a test for every cell, and rate limits per IP and per user.
+> - authentication and authorization (M4): Keycloak access tokens verified against a cached JWKS, the tenant taken from the token only, deny-by-default access policies on every route, the role matrix with a test for every cell, and rate limits per IP and per user;
+> - the domain API (M5): sites, incidents with a tested state machine, per-tenant references, optimistic locking and idempotent creation, corrective actions, an audit trail written in the same transaction, and cursor pagination.
 >
-> Domain features and UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> Attachments, jobs and the UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 
@@ -97,6 +98,7 @@ docs             Local development guide, API problem types and architecture dec
 - [ADR-0003: OpenAPI 3.0.3, generated from Zod schemas](docs/adr/0003-openapi-3.0-from-zod.md)
 - [ADR-0004: Tenant isolation with PostgreSQL row-level security](docs/adr/0004-tenant-isolation-postgres-rls.md)
 - [ADR-0005: API authentication and authorization](docs/adr/0005-api-authentication-and-authorization.md)
+- [ADR-0006: Domain API: workflow, concurrency, idempotency and pagination](docs/adr/0006-domain-api.md)
 
 ## License
 

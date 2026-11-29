@@ -19,6 +19,15 @@ export default defineConfig({
         'src/db/cli/**',
         'src/db/admin.ts',
         'src/db/seed/seed.ts',
+        // Domain code that runs SQL: controllers, services, the actor lookup, the audit writer,
+        // keyset pagination, the idempotency store and reference counters. The integration
+        // suite owns their coverage (test/domain); their pure helpers are unit-tested here.
+        'src/{sites,incidents,actions,users}/*.{controller,service}.ts',
+        'src/users/current-actor.ts',
+        'src/audit/audit-trail.ts',
+        'src/common/pagination/keyset.ts',
+        'src/common/idempotency/idempotency-store.ts',
+        'src/incidents/incident-references.ts',
       ],
       ignoreNode: ignoreDecoratorMetadata,
       reporter: ['text', 'json-summary', 'lcov'],

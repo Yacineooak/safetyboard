@@ -12,6 +12,7 @@ import {
   ENTITIES,
   IdempotencyKey,
   Incident,
+  IncidentReferenceCounter,
   KpiDaily,
   Site,
   Tenant,
@@ -90,6 +91,7 @@ async function addRowsToEmptyTables(tenantId: TenantId): Promise<void> {
       requestHash: 'a'.repeat(64),
       response: { status: 201 },
     });
+    await manager.insert(IncidentReferenceCounter, { tenantId, year: 2026, lastNumber: 12 });
   });
 }
 

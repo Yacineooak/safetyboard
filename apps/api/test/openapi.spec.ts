@@ -59,6 +59,44 @@ describe('OpenAPI document', () => {
     );
   });
 
+  it('maps every domain route to the role-matrix capability it requires', () => {
+    const required = Object.fromEntries(
+      Object.values(document.paths).flatMap((item) =>
+        Object.values(item as Record<string, Record<string, unknown>>).map(
+          (op): [string, string] => [
+            String(op.operationId),
+            (op['x-required-capability'] as { capability?: string } | undefined)?.capability ??
+              (op.security === undefined ? 'public' : 'authenticated'),
+          ],
+        ),
+      ),
+    );
+    // Written out from the specification's matrix, not derived from the decorators.
+    expect(required).toEqual({
+      healthLive: 'public',
+      healthReady: 'public',
+      meGet: 'authenticated',
+      usersList: 'read',
+      sitesList: 'read',
+      sitesGet: 'read',
+      sitesCreate: 'site:manage',
+      sitesUpdate: 'site:manage',
+      sitesRemove: 'site:manage',
+      incidentsList: 'read',
+      incidentsGet: 'read',
+      incidentsTimeline: 'read',
+      incidentsCreate: 'incident:create',
+      incidentsUpdate: 'incident:edit',
+      incidentsTransition: 'incident:edit',
+      incidentActionsList: 'read',
+      incidentActionsCreate: 'action:manage',
+      actionsList: 'read',
+      actionsGet: 'read',
+      actionsUpdate: 'action:manage',
+      actionsComplete: 'action:complete',
+    });
+  });
+
   it('serves the document and Swagger UI', async () => {
     const json = await request(app.getHttpServer()).get('/api/docs/openapi.json').expect(200);
     expect(json.body).toMatchObject({ openapi: '3.0.3', info: { title: 'SafetyBoard API' } });

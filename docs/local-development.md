@@ -110,7 +110,14 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - `GET /api/v1/me` without a token is a `401` with a Bearer challenge;
   - every demo user signs in through Authorization Code + PKCE, and the API returns their `sub`, tenant and roles;
   - authenticated responses carry both the per-IP and the per-user rate-limit headers;
-  - ID tokens, refresh tokens, the master realm's admin token and an access token with edited claims are rejected with `401 invalid_token`.
+  - ID tokens, refresh tokens, the master realm's admin token and an access token edited to name the other tenant are rejected with `401 invalid_token`;
+- the domain API, read-only so the demo data stays as seeded:
+  - `GET /me` returns the seeded `users.id`;
+  - `GET /incidents` lists exactly the caller's tenant's incidents;
+  - an incident has its allowed transitions and its timeline;
+  - another tenant's incident is a `404`;
+  - corrective actions page with a cursor;
+  - sites and members are listed, members without emails.
 
 ## Running the API outside Docker
 
@@ -190,6 +197,20 @@ security, you see every tenant's rows.
   The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. A `429` carries `Retry-After`. Health probes are exempt.
 
 - **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF (M8), every browser request reaches the API from the BFF's address. So the BFF must forward the browser's address in `X-Forwarded-For`, and `TRUST_PROXY` must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. With the default (`false`), all BFF traffic shares one per-IP budget, and only the per-user limit tells users apart.
+- **Domain endpoints** ([ADR-0006](adr/0006-domain-api.md)). The full contract is at `/api/docs`.
+
+  | Resource           | Endpoints                                                                                                              |
+  | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+  | Sites              | `GET/POST /sites`, `GET/PATCH/DELETE /sites/{id}` (writes: admins)                                                     |
+  | Incidents          | `GET/POST /incidents`, `GET/PATCH /incidents/{id}`, `POST /incidents/{id}/transitions`, `GET /incidents/{id}/timeline` |
+  | Corrective actions | `GET/POST /incidents/{id}/actions`, `GET /actions`, `GET/PATCH /actions/{id}`, `POST /actions/{id}/complete`           |
+  | Members            | `GET /users` (no emails), `GET /me` (with the caller's `user_id`)                                                      |
+  - **Lists** are cursor-paginated: pass `next_cursor` back as `cursor`. They take `limit` (1–100), `sort=-field` from an allowlist, comma-separated enum filters (`status=reported,closed`) and `q`.
+  - **Writes** send the `version` they read and get `409` when it is stale.
+  - **`POST /incidents`** accepts an `Idempotency-Key`; a retry with the same body returns the original `201` with `Idempotent-Replayed: true`.
+  - **Workflow:** an illegal move gets `409 invalid-transition` with `allowed_transitions`.
+  - **Audit:** every change writes an audit entry in the same transaction.
+
 - **Contract.** After changing a route or schema, run `pnpm openapi:generate` to refresh `packages/shared/openapi/openapi.json` and the typed client; a test and CI both fail on drift ([ADR-0003](adr/0003-openapi-3.0-from-zod.md)).
 
 ## Troubleshooting

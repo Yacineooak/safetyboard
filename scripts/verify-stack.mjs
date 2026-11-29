@@ -585,5 +585,79 @@ for (const [description, token] of [
   );
 }
 
+// ---------------------------------------------------------------------------------------
+section('Domain API (read-only, as the first demo user)');
+const asSample = (p) =>
+  http(`${API}/api/v1${p}`, { headers: { authorization: `Bearer ${sample?.access_token}` } });
+const sampleUser = expected[0];
+const sampleTenant = sampleUser.attributes.tenant_id[0];
+const foreignTenant = [...tenants.keys()].find((tenant) => tenant !== sampleTenant);
+
+const meWithProfile = await asSample('/me');
+const [profileRow] = psql(
+  `select id from users where keycloak_sub = '${users.find((u) => u.username === sampleUser.username)?.id}'`,
+);
+check(
+  "GET /me returns the caller's users.id from the seed",
+  meWithProfile.status === 200 && meWithProfile.json?.user_id === profileRow?.[0],
+  `${meWithProfile.status} ${meWithProfile.json?.user_id}`,
+);
+
+const ownIncidents = psql(`select id from incidents where tenant_id = '${sampleTenant}'`)
+  .map(([id]) => id)
+  .sort();
+const listed = await asSample('/incidents?limit=100');
+check(
+  "GET /incidents lists exactly the caller's tenant's incidents",
+  listed.status === 200 &&
+    JSON.stringify(listed.json?.items?.map((i) => i.id).sort()) === JSON.stringify(ownIncidents),
+  `${listed.status}, ${listed.json?.items?.length} of ${ownIncidents.length}`,
+);
+
+const [firstOwn] = ownIncidents;
+const detail = await asSample(`/incidents/${firstOwn}`);
+const timeline = await asSample(`/incidents/${firstOwn}/timeline`);
+check(
+  'an incident has its workflow moves and its timeline',
+  detail.status === 200 &&
+    Array.isArray(detail.json?.allowed_transitions) &&
+    timeline.status === 200 &&
+    Array.isArray(timeline.json?.items),
+  `${detail.status} ${timeline.status}`,
+);
+
+const [foreignIncident] = psql(
+  `select id from incidents where tenant_id = '${foreignTenant}' limit 1`,
+);
+const foreign = await asSample(`/incidents/${foreignIncident?.[0]}`);
+check(
+  "another tenant's incident is a 404, like one that does not exist",
+  foreign.status === 404 && foreign.json?.type?.endsWith('#not-found'),
+  String(foreign.status),
+);
+
+const pageOne = await asSample('/actions?limit=2');
+const pageTwo = pageOne.json?.next_cursor
+  ? await asSample(`/actions?limit=2&cursor=${encodeURIComponent(pageOne.json.next_cursor)}`)
+  : undefined;
+check(
+  'corrective actions page with a cursor, without repeats',
+  pageOne.status === 200 &&
+    pageTwo?.status === 200 &&
+    !pageTwo.json.items.some((a) => pageOne.json.items.some((b) => b.id === a.id)),
+  `${pageOne.status} ${pageTwo?.status}`,
+);
+
+const sites = await asSample('/sites');
+const members = await asSample('/users');
+check(
+  'sites and members of the tenant are listed, members without emails',
+  sites.status === 200 &&
+    sites.json?.items?.length > 0 &&
+    members.status === 200 &&
+    members.json?.items?.every((u) => !('email' in u)),
+  `${sites.status} ${members.status}`,
+);
+
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
 process.exitCode = failures === 0 ? 0 : 1;

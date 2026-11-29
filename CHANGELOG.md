@@ -8,6 +8,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Domain modules (M5, ADR-0006):
+  - Sites: list, search, create, rename and delete. Writes are for admins; names are unique per tenant, case-insensitively, and a site with incidents cannot be deleted.
+  - Incidents: list with filters, search and sorting; report; edit; move through the workflow; read the timeline. `GET /incidents/{id}` includes `open_actions` and the caller's `allowed_transitions`.
+  - Corrective actions: per incident and across incidents (`mine`, `overdue`), add, edit, reassign, start, cancel, complete. Done and cancelled actions are final; the actions of a closed incident are frozen.
+  - `GET /users` lists the tenant's members without emails, and `GET /me` adds the caller's `user_id`.
+  - The incident state machine in `@safetyboard/shared` (`INCIDENT_TRANSITIONS`, `transitionDenial`, `allowedTransitions`, `canMoveAction`):
+    - closing needs every action done or cancelled;
+    - only admins reopen;
+    - illegal moves get the new `409 invalid-transition` problem with `allowed_transitions`.
+  - References `INC-<year>-<nnnn>` from a per-tenant, per-year counter, incremented by one atomic upsert and continuing after the seeded references. New table `incident_reference_counters`, with RLS enabled and forced.
+  - Optimistic locking: writes send `version`, and a stale one gets `409`. Transitions and new actions lock the incident row.
+  - Idempotent `POST /incidents` with `Idempotency-Key`:
+    - the key is claimed and the response stored in the creating transaction, per tenant;
+    - concurrent retries create once;
+    - a reused key with another body, or from another user, gets `422`.
+  - Keyset pagination with opaque cursors that keep PostgreSQL's microsecond precision, allowlisted sorting, enum filters and literal-wildcard search.
+  - An audit entry for every create, update, transition, completion and delete, in the same transaction, with actor, request id and a diff under API field names.
+  - The actor (`users.id`) is resolved from the token's `sub` once per request. A token without a profile in the tenant may read but not write.
+  - Tests:
+    - 400 workflow cases in `@safetyboard/shared`;
+    - four PostgreSQL suites for incidents, corrective actions, sites and users, and tenant isolation through every endpoint;
+    - a contract test of each route's required capability.
 - Authentication and authorization (M4):
   - Keycloak access tokens are verified with `jose` against the realm's JWKS: an RS256 signature, `iss`, `aud` including `safetyboard-api`, a required `exp`, and `nbf`, with 5 seconds of clock tolerance. Only `typ: Bearer` tokens are accepted, which excludes ID and refresh tokens. The token must carry a UUID `tenant_id`, and `roles` is filtered to the application roles.
   - The key set is fetched over the back-channel (`AUTH_JWKS_URL`, `http://keycloak:8080` in compose), while the issuer stays `http://localhost:8080/realms/safetyboard`. Keys are cached for 10 minutes, and an unknown `kid` triggers a refetch at most every 30 seconds. An unreachable key set answers `503`, not `401`.

@@ -103,7 +103,8 @@ describe('authentication', () => {
         .set('Authorization', await bearer({ sub, tenantId: ALDER, roles: ['manager'] }))
         .expect(200);
 
-      expect(response.body).toEqual({ sub, tenant_id: ALDER, roles: ['manager'] });
+      // The fake database has no users row: no profile in this tenant.
+      expect(response.body).toEqual({ sub, tenant_id: ALDER, roles: ['manager'], user_id: null });
     });
 
     it('answers a caller without any application role (they get 403 everywhere else)', async () => {
