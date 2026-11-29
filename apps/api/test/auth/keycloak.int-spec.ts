@@ -16,6 +16,7 @@ import { FakeDataSource } from '../support/fake-data-source.js';
 import { KEYCLOAK_IMAGE } from '../support/images.js';
 import {
   KEYCLOAK_ISSUER,
+  KEYCLOAK_STARTUP_TIMEOUT_MS,
   masterAdminToken,
   REALM_EXPORT,
   signIn,
@@ -60,7 +61,9 @@ beforeAll(async () => {
     database: new FakeDataSource(),
     env: { AUTH_ISSUER: KEYCLOAK_ISSUER, AUTH_JWKS_URL: keycloak.jwksUrl },
   });
-});
+  // Longer than the container's own startup timeout, plus a minute for the sign-ins, so a slow
+  // start fails with Testcontainers' reason instead of a bare hook timeout.
+}, KEYCLOAK_STARTUP_TIMEOUT_MS + 60_000);
 
 afterAll(async () => {
   await app.close();
@@ -105,10 +108,12 @@ describe('AccessTokenVerifier with real Keycloak tokens', () => {
   it('reads sub, tenant and roles for every demo user, as the realm export defines them', async () => {
     const check = verifier();
     for (const user of users) {
-      await expect(check.verify(tokensOf(user.username).access_token)).resolves.toEqual({
+      const token = tokensOf(user.username).access_token;
+      await expect(check.verify(token)).resolves.toEqual({
         subject: user.id,
         tenantId: user.attributes.tenant_id[0],
         roles: user.realmRoles,
+        expiresAt: new Date((decodeJwt(token).exp ?? 0) * 1000),
       });
     }
   });

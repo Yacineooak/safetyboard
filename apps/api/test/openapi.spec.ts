@@ -98,7 +98,10 @@ describe('OpenAPI document', () => {
       attachmentsDownload: 'read',
       // Attaching evidence is editing the incident (ADR-0007).
       attachmentsUpload: 'incident:edit',
-      exportsExportIncidents: 'export:csv',
+      exportsStart: 'export:csv',
+      exportsStatus: 'export:csv',
+      eventsSubscribe: 'read',
+      kpiList: 'read',
     });
   });
 

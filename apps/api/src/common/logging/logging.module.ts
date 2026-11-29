@@ -8,15 +8,18 @@ import { createPinoHttpOptions } from './logger.options.js';
 
 @Module({})
 export class LoggingModule {
-  /** @param destination where log lines go; stdout by default, a capture stream in tests. */
-  static forRoot(destination?: DestinationStream): DynamicModule {
+  /**
+   * @param destination where log lines go; stdout by default, a capture stream in tests.
+   * @param service the `service` field of every line.
+   */
+  static forRoot(destination?: DestinationStream, service?: string): DynamicModule {
     return {
       module: LoggingModule,
       imports: [
         LoggerModule.forRootAsync({
           inject: [APP_CONFIG],
           useFactory: (config: AppConfig) => {
-            const options = createPinoHttpOptions(config);
+            const options = createPinoHttpOptions(config, service);
             return { pinoHttp: destination ? [options, destination] : options };
           },
         }),

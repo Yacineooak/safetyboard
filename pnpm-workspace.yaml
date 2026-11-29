@@ -18,3 +18,5 @@ allowBuilds:
   ssh2: false
   # Post-install version notice only.
   protobufjs: false
+  # Optional native speed-up for msgpackr (used by BullMQ); the pure-JS fallback works.
+  msgpackr-extract: false

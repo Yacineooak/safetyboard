@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import {
   createLocalJWKSet,
+  decodeJwt,
   exportSPKI,
   generateKeyPair,
   SignJWT,
@@ -66,10 +67,12 @@ describe('AccessTokenVerifier', () => {
   it('accepts a valid token and reads sub, tenant_id and roles', async () => {
     const token = await signAccessToken({ sub, tenantId: ALDER, roles: ['reporter'] });
 
+    const { exp } = decodeJwt(token);
     await expect(verifierWith().verify(token)).resolves.toEqual({
       subject: sub,
       tenantId: ALDER,
       roles: ['reporter'],
+      expiresAt: new Date((exp ?? 0) * 1000),
     });
   });
 

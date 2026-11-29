@@ -25,10 +25,16 @@ export class TenantTransactions {
    */
   async run<T>(tenantId: TenantId, work: (scope: TenantScope) => Promise<T>): Promise<T> {
     const queryRunner = await this.begin();
+    const committed: (() => Promise<void> | void)[] = [];
     try {
       await setTransactionTenant(queryRunner.manager, tenantId);
-      const result = await work({ tenantId, manager: queryRunner.manager });
+      const result = await work({
+        tenantId,
+        manager: queryRunner.manager,
+        afterCommit: (callback) => committed.push(callback),
+      });
       await queryRunner.commitTransaction();
+      await this.runAfterCommit(committed);
       return result;
     } catch (error) {
       // If the connection is gone the server has already aborted the transaction; the
@@ -37,6 +43,17 @@ export class TenantTransactions {
       throw error;
     } finally {
       await queryRunner.release();
+    }
+  }
+
+  /** The change is durable by now: a failing callback is logged, never turned into an error. */
+  private async runAfterCommit(callbacks: readonly (() => Promise<void> | void)[]): Promise<void> {
+    for (const callback of callbacks) {
+      try {
+        await callback();
+      } catch (error) {
+        this.logger.warn({ err: error }, 'An after-commit callback failed');
+      }
     }
   }
 

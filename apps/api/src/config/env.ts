@@ -177,6 +177,52 @@ export function parseEnv(env: Env): AppConfig {
   };
 }
 
+// Five-field cron expressions (minute hour day month weekday), as BullMQ job schedulers take.
+const cron = z.string().regex(/^(\S+\s+){4}\S+$/, 'Must be a cron expression with five fields');
+
+const workerEnvSchema = z.object({
+  // The worker sends overdue reminders; Mailpit catches them locally (smtp://mailpit:1025).
+  SMTP_URL: z.url({ protocol: /^smtps?$/, error: 'Must be an smtp:// or smtps:// URL' }),
+  MAIL_FROM: z.string().min(3).default('SafetyBoard <no-reply@safetyboard.example>'),
+  JOBS_TIMEZONE: z.string().min(1).default('UTC'),
+  KPI_CRON: cron.default('0 2 * * *'),
+  REMINDERS_CRON: cron.default('0 7 * * *'),
+  MAINTENANCE_CRON: cron.default('30 3 * * *'),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  // A local health endpoint for the container healthcheck; never published. 0 picks a free
+  // port (tests).
+  WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65_535).default(4001),
+});
+
+/** The API's configuration plus what only the worker needs. */
+export interface WorkerConfig extends AppConfig {
+  readonly mail: { readonly url: string; readonly from: string };
+  readonly schedules: {
+    readonly timezone: string;
+    readonly kpi: string;
+    readonly reminders: string;
+    readonly maintenance: string;
+  };
+  readonly worker: { readonly concurrency: number; readonly healthPort: number };
+}
+
+/** Validates the environment of the worker process (`node dist/worker.js`). */
+export function parseWorkerEnv(env: Env): WorkerConfig {
+  const app = parseEnv(env);
+  const w = validate(workerEnvSchema, env);
+  return {
+    ...app,
+    mail: { url: w.SMTP_URL, from: w.MAIL_FROM },
+    schedules: {
+      timezone: w.JOBS_TIMEZONE,
+      kpi: w.KPI_CRON,
+      reminders: w.REMINDERS_CRON,
+      maintenance: w.MAINTENANCE_CRON,
+    },
+    worker: { concurrency: w.WORKER_CONCURRENCY, healthPort: w.WORKER_HEALTH_PORT },
+  };
+}
+
 const databaseAdminEnvSchema = z.object({
   // The schema owner (safetyboard_owner). Only `db:migrate` and `db:seed` read it: the API
   // ignores it, and in the compose stack only the one-shot db-init container is given it.

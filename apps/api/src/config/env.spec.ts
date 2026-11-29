@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ConfigError, parseDatabaseAdminEnv, parseEnv } from './env.js';
+import { ConfigError, parseDatabaseAdminEnv, parseEnv, parseWorkerEnv } from './env.js';
 
 const ISSUER = 'http://localhost:8080/realms/safetyboard';
 
@@ -178,6 +178,34 @@ describe('parseEnv', () => {
     });
     expect(issues.join('\n')).not.toContain(secret);
     expect(new ConfigError(issues).message).not.toContain(secret);
+  });
+});
+
+describe('parseWorkerEnv', () => {
+  it('adds mail and schedules to the API settings, with nightly defaults in UTC', () => {
+    const config = parseWorkerEnv({ ...minimal, SMTP_URL: 'smtp://mailpit:1025' });
+    expect(config.mail).toEqual({
+      url: 'smtp://mailpit:1025',
+      from: 'SafetyBoard <no-reply@safetyboard.example>',
+    });
+    expect(config.schedules).toEqual({
+      timezone: 'UTC',
+      kpi: '0 2 * * *',
+      reminders: '0 7 * * *',
+      maintenance: '30 3 * * *',
+    });
+    expect(config.worker).toEqual({ concurrency: 4, healthPort: 4001 });
+    expect(config.database.url).toBe(minimal.DATABASE_URL);
+  });
+
+  it('requires an SMTP URL and five-field cron expressions', () => {
+    expect(issuesOf(minimal, parseWorkerEnv)).toEqual([expect.stringMatching(/^SMTP_URL: /)]);
+    expect(
+      issuesOf({ ...minimal, SMTP_URL: 'smtp://m:1025', KPI_CRON: 'nightly' }, parseWorkerEnv),
+    ).toEqual([expect.stringMatching(/^KPI_CRON: /)]);
+    expect(issuesOf({ ...minimal, SMTP_URL: 'http://m:1025' }, parseWorkerEnv)).toEqual([
+      expect.stringMatching(/^SMTP_URL: /),
+    ]);
   });
 });
 

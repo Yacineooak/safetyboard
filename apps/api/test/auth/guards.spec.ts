@@ -31,7 +31,12 @@ describe('AuthorizationGuard', () => {
     const request = {};
     const tenantId = parseTenantId(ALDER);
     if (tenantId === undefined) throw new Error('fixture must be valid');
-    setRequestPrincipal(request, { subject: 'admin', tenantId, roles: ['admin'] });
+    setRequestPrincipal(request, {
+      subject: 'admin',
+      tenantId,
+      roles: ['admin'],
+      expiresAt: new Date(Date.now() + 60_000),
+    });
 
     const guard = new AuthorizationGuard(new Reflector());
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);

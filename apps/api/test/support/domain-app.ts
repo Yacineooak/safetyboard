@@ -1,9 +1,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import request from 'supertest';
 
 import { migrate, seed } from '../../src/db/admin.js';
 import { DEMO_TENANTS } from '../../src/db/seed/demo-data.js';
 import { startPostgres, withClient, type PostgresFixture } from './postgres.js';
+import { REDIS_IMAGE } from './images.js';
 import { startStorage, type StorageFixture } from './storage.js';
 import { createTestApp } from './test-app.js';
 import { bearer } from './tokens.js';
@@ -24,6 +26,10 @@ export interface DomainFixture {
   readonly db: PostgresFixture;
   /** Present when started with `{ storage: true }`. */
   readonly storage: StorageFixture | undefined;
+  /** Present when started with `{ redis: true }`; otherwise the app gets a fake Redis. */
+  readonly redis: StartedRedisContainer | undefined;
+  /** Settings pointing at these containers, for another process such as the worker. */
+  readonly env: Readonly<Record<string, string>>;
   readonly app: NestExpressApplication;
   readonly callers: ReadonlyMap<string, DemoCaller>;
   /** The caller by email; throws for an unknown one. */
@@ -41,11 +47,16 @@ export interface DomainFixture {
  * safetyboard_app. Tokens carry the seeded users' `sub`, tenant and role, as Keycloak's do.
  */
 export async function startDomainApp(
-  options: { readonly storage?: boolean; readonly env?: Readonly<Record<string, string>> } = {},
+  options: {
+    readonly storage?: boolean;
+    readonly redis?: boolean;
+    readonly env?: Readonly<Record<string, string>>;
+  } = {},
 ): Promise<DomainFixture> {
-  const [db, storage] = await Promise.all([
+  const [db, storage, redis] = await Promise.all([
     startPostgres(),
     options.storage === true ? startStorage() : Promise.resolve(undefined),
+    options.redis === true ? new RedisContainer(REDIS_IMAGE).start() : Promise.resolve(undefined),
   ]);
   await migrate(db.ownerUrl);
   await seed(db.ownerUrl);
@@ -71,17 +82,27 @@ export async function startDomainApp(
     }
   }
 
+  const env: Record<string, string> = {
+    DATABASE_URL: db.appUrl,
+    DATABASE_POOL_MAX: '5',
+    RATE_LIMIT_IP_MAX_REQUESTS: '100000',
+    RATE_LIMIT_USER_MAX_REQUESTS: '100000',
+    ...storage?.env,
+    ...(redis === undefined ? {} : { REDIS_URL: redis.getConnectionUrl() }),
+    ...options.env,
+  };
   const app = await createTestApp({
     database: 'real',
-    env: {
-      DATABASE_URL: db.appUrl,
-      DATABASE_POOL_MAX: '5',
-      RATE_LIMIT_IP_MAX_REQUESTS: '100000',
-      RATE_LIMIT_USER_MAX_REQUESTS: '100000',
-      ...storage?.env,
-      ...options.env,
-    },
-    redis: { ping: () => Promise.resolve('PONG') },
+    env,
+    // Without a real Redis, live events are accepted and dropped.
+    ...(redis === undefined
+      ? {
+          redis: {
+            ping: () => Promise.resolve('PONG' as const),
+            eval: () => Promise.resolve('0-0'),
+          },
+        }
+      : {}),
   });
 
   const caller = (email: string): DemoCaller => {
@@ -93,6 +114,8 @@ export async function startDomainApp(
   return {
     db,
     storage,
+    redis,
+    env,
     app,
     callers,
     caller,
@@ -107,6 +130,7 @@ export async function startDomainApp(
       await Promise.all([
         db.container.stop().catch(() => undefined),
         storage?.container.stop().catch(() => undefined),
+        redis?.stop().catch(() => undefined),
       ]);
     },
   };

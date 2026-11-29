@@ -13,9 +13,12 @@ import { ProblemValidationPipe } from './common/problem/problem-validation.pipe.
 import { ConfigModule } from './config/config.module.js';
 import type { AppConfig } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
+import { EventsModule } from './events/events.module.js';
 import { ExportsModule } from './exports/exports.module.js';
 import { HealthModule } from './health/health.module.js';
 import { IncidentsModule } from './incidents/incidents.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { KpiModule } from './kpi/kpi.controller.js';
 import { RedisModule } from './redis/redis.module.js';
 import { SitesModule } from './sites/sites.module.js';
 import { StorageModule } from './storage/storage.module.js';
@@ -48,8 +51,11 @@ export class AppModule {
         IncidentsModule,
         ActionsModule,
         StorageModule,
+        JobsModule,
+        EventsModule,
         AttachmentsModule,
         ExportsModule,
+        KpiModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },

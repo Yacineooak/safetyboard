@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Background jobs and live events (M7, ADR-0008):
+  - A worker entrypoint (`node dist/worker.js`, `pnpm dev:worker`) and a compose `worker` container from the API image, with a loopback-only health endpoint and a graceful shutdown that lets running jobs finish.
+  - BullMQ queues with fixed nightly schedules (`KPI_CRON`, `REMINDERS_CRON`, `MAINTENANCE_CRON`, in `JOBS_TIMEZONE`):
+    - `kpi-aggregate` writes `kpi_daily` per tenant (open incidents, overdue actions, mean hours to close, counts per severity), and runs once when the worker starts;
+    - `overdue-reminders` emails each owner their own overdue corrective actions, once per day, through SMTP (Mailpit locally);
+    - `export-csv` builds exports in the background with progress;
+    - `maintenance` purges idempotency keys older than 24 hours, as ADR-0006 promised.
+  - Five attempts with exponential backoff, no retries for invalid payloads, and a `dead-letter` queue recording every job that failed for good.
+  - Scheduled jobs fan out to one job per tenant, each in its own tenant transaction under row-level security. Tenant ids come from `tenant_directory()`, a narrow `SECURITY DEFINER` function (migration `1795824000004`).
+  - `GET /api/v1/kpis?from&to` returns the tenant's daily figures.
+  - `GET /api/v1/events`: server-sent events (`incident.created`, `incident.updated`, `action.updated`) for the caller's tenant only, published after commit through Redis, with replay after `Last-Event-ID`, a `resync` event when history was trimmed, heartbeats, and a `reauthenticate` event when the token expires.
+  - `afterCommit` callbacks on tenant transactions.
+  - Tests: Redis suites for retries, dead letters and shutdown; a PostgreSQL + Redis + RustFS + Mailpit suite for every queue; an event suite for tenant scoping, commit order, replay and expiry.
+  - `pnpm stack:verify` checks the worker, its schedules, today's KPIs, the event stream and an asynchronous export.
 - Attachments and exports (M6, ADR-0007):
   - `POST /incidents/{id}/attachments`: one PNG, JPEG or PDF of up to 10 MiB per request.
     - The type is sniffed from the content; the declared type is ignored.
@@ -114,6 +128,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- CSV exports are asynchronous: `POST /exports/incidents` answers `202` with an export id, and `GET /exports/{id}` reports its progress and, once it is complete, a presigned URL. Exports over 10,000 rows stop at 10,000 with `truncated: true` instead of failing with `422`. Exports need the worker running.
+- `pnpm dev` also starts Mailpit, whose SMTP port is now published on `127.0.0.1:1025` for `pnpm dev:worker`. The worker's variables (`SMTP_URL` and the schedules) are added to `apps/api/.env`; the API ignores them.
 - The Keycloak demo users have fixed ids in the realm export, so tokens' `sub` matches the seeded `users.keycloak_sub`. Run `docker compose down -v` once to re-import the realm.
 - `pnpm dev` also starts PostgreSQL, runs the migrations and the seed, and adds new variables from `apps/api/.env.example` to an existing `apps/api/.env`.
 - `pnpm dev` also starts Keycloak, whose keys the API needs to verify tokens.

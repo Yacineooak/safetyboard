@@ -30,8 +30,12 @@ Keycloak imports `docker/keycloak/realm-export.json` **only when the realm does 
 After changing that file, run `docker compose down -v` so the next start imports it again.
 
 On start, the one-shot `db-init` container (built from the API image) applies the database
-migrations and inserts the demo tenants, then exits; the API starts only after it succeeded.
-See [Database](#database-migrations-seed-and-tenant-isolation).
+migrations and inserts the demo tenants, then exits; the API and the worker start only after it
+succeeded. See [Database](#database-migrations-seed-and-tenant-isolation).
+
+The `worker` container runs the background jobs from the same image as the API
+([Background jobs and live events](#background-jobs-and-live-events)). On SIGTERM
+(`docker compose stop worker`) it lets running jobs finish, for up to 30 seconds.
 
 ## Services
 
@@ -43,7 +47,8 @@ See [Database](#database-migrations-seed-and-tenant-isolation).
 | Keycloak        | http://localhost:8080/admin                                  | Admin console: `admin` / `demo-only-keycloak-admin`  |
 | Account console | http://localhost:8080/realms/safetyboard/account             | Sign in as any demo user                             |
 | RustFS (S3)     | http://localhost:9000 (API), http://localhost:9001 (console) | `demo-only-s3-access` / `demo-only-s3-secret`        |
-| Mailpit         | http://localhost:8025                                        | Catches all outgoing mail; SMTP stays internal       |
+| Worker          | none (`docker compose logs worker`)                          | BullMQ jobs; `/health` on the container's loopback   |
+| Mailpit         | http://localhost:8025                                        | Catches all outgoing mail; SMTP on `127.0.0.1:1025`  |
 | PostgreSQL      | `127.0.0.1:5433`, database `safetyboard`                     | 5433 so it does not clash with a native PostgreSQL   |
 | Redis           | `127.0.0.1:6379`                                             | Password `demo-only-redis`                           |
 
@@ -88,7 +93,7 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
 
 `pnpm stack:verify` (`scripts/verify-stack.mjs`) exits non-zero if any check fails. It checks:
 
-- every container is healthy, and `storage-init` exited 0;
+- every container is healthy (the worker included), and `storage-init` exited 0;
 - all demo users exist and both tenants have a user for every role;
 - the `tenant_id` attribute is admin-only;
 - every user can use the account console;
@@ -118,8 +123,12 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - another tenant's incident is a `404`;
   - corrective actions page with a cursor;
   - sites and members are listed, members without emails;
+- the background worker:
+  - the nightly KPI, reminder and maintenance schedules are registered in Redis;
+  - today's `kpi_daily` row exists for every tenant (the worker aggregates at startup), and `GET /kpis` returns it;
+- `GET /events` streams `text/event-stream` and reports when it is subscribed;
 - object storage through the API:
-  - one real CSV export, which leaves an `export.created` audit entry and a file that expires in a day;
+  - one real CSV export: `POST` answers `202`, and the worker completes it. It leaves `export.requested` and `export.created` audit entries and a file that expires in a day;
   - its URL is presigned for `http://localhost:9000` and downloads from the host with one line per incident;
   - the object is refused without the signature.
 
@@ -134,12 +143,19 @@ pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:300
 `pnpm dev` first runs `scripts/dev-setup.mjs`. That script:
 
 - creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing, or adds the variables the example gained since (existing values are kept);
-- starts the compose `postgres`, `redis`, `keycloak` and `storage` services and creates the buckets (the API fetches Keycloak's signing keys from `http://localhost:8080` and stores files at `http://localhost:9000`; Keycloak's first start takes about a minute);
+- starts the compose `postgres`, `redis`, `keycloak`, `storage` and `mailpit` services and creates the buckets (the API fetches Keycloak's signing keys from `http://localhost:8080` and stores files at `http://localhost:9000`; Keycloak's first start takes about a minute);
 - runs `pnpm db:migrate` and `pnpm db:seed`, which are both idempotent;
 - stops with a clear message if Docker is not running, or if the `api`/`web` containers already
   hold ports 4000/3000. Free them with `docker compose stop api web`.
   The API validates every variable at startup and exits with the list of invalid names (never their
   values). The variables are documented in `apps/api/.env.example`.
+
+Exports, KPIs and reminders need the worker. Once `pnpm dev` has compiled the API, start it in a
+second terminal; it restarts whenever the API's watcher recompiles:
+
+```sh
+pnpm dev:worker   # node --watch dist/worker.js, with apps/api/.env; mail goes to Mailpit
+```
 
 ## Database: migrations, seed and tenant isolation
 
@@ -210,7 +226,9 @@ security, you see every tenant's rows.
   | Corrective actions | `GET/POST /incidents/{id}/actions`, `GET /actions`, `GET/PATCH /actions/{id}`, `POST /actions/{id}/complete`           |
   | Members            | `GET /users` (no emails), `GET /me` (with the caller's `user_id`)                                                      |
   | Attachments        | `GET/POST /incidents/{id}/attachments` (multipart, field `file`), `GET /attachments/{id}/download`                     |
-  | Exports            | `POST /exports/incidents` (managers and admins; 5 per minute per user)                                                 |
+  | Exports            | `POST /exports/incidents` (managers and admins; 5 per minute per user), `GET /exports/{id}`                            |
+  | KPIs               | `GET /kpis?from=&to=` (daily figures, twelve weeks by default)                                                         |
+  | Live events        | `GET /events` (server-sent events)                                                                                     |
   - **Lists** are cursor-paginated: pass `next_cursor` back as `cursor`. They take `limit` (1–100), `sort=-field` from an allowlist, comma-separated enum filters (`status=reported,closed`) and `q`.
   - **Writes** send the `version` they read and get `409` when it is stale.
   - **`POST /incidents`** accepts an `Idempotency-Key`; a retry with the same body returns the original `201` with `Idempotent-Replayed: true`.
@@ -221,7 +239,29 @@ security, you see every tenant's rows.
   - **Uploads:** PNG, JPEG or PDF up to 10 MiB, judged by content.
   - **Downloads and exports** come back as presigned URLs on `S3_PUBLIC_ENDPOINT` (`http://localhost:9000`) that expire after `ATTACHMENT_URL_TTL_SECONDS` / `EXPORT_URL_TTL_SECONDS`. The API itself stores at `S3_ENDPOINT` (`http://storage:9000` in compose).
   - **Export files** are deleted by the bucket after a day.
+- **Background jobs and live events**: see the next section.
 - **Contract.** After changing a route or schema, run `pnpm openapi:generate` to refresh `packages/shared/openapi/openapi.json` and the typed client; a test and CI both fail on drift ([ADR-0003](adr/0003-openapi-3.0-from-zod.md)).
+
+## Background jobs and live events
+
+The worker ([ADR-0008](adr/0008-background-jobs-and-live-events.md)) runs four BullMQ queues on
+the same Redis as the API:
+
+| Queue               | What it does                                                                       | When (`*_CRON`, `JOBS_TIMEZONE`)  |
+| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------- |
+| `kpi-aggregate`     | writes each tenant's `kpi_daily` row for the day                                   | 02:00, and once at worker startup |
+| `overdue-reminders` | emails each owner their own overdue corrective actions (see Mailpit), once per day | 07:00                             |
+| `export-csv`        | builds requested CSV exports, with progress                                        | on `POST /exports/incidents`      |
+| `maintenance`       | deletes idempotency keys older than 24 hours                                       | 03:30                             |
+
+- **Tenants.** Nightly jobs fan out to one job per tenant, each in its own tenant transaction, under row-level security like a request.
+- **Failures.** A job is retried five times with exponential backoff (exports three), then copied to the `dead-letter` queue with its data and error. `docker compose exec redis redis-cli LRANGE bull:dead-letter:wait 0 -1` lists the dead letters' ids; `HGETALL bull:dead-letter:<id>` shows one.
+- **Exports.** `POST /exports/incidents` answers `202` with an `id`. Poll `GET /exports/{id}` until `status` is `completed` (it then carries `url`, `rows` and `truncated`) or `failed`. Only the requester sees an export.
+- **Live events.** `GET /api/v1/events` (any role, `Authorization: Bearer ...`) streams `incident.created`, `incident.updated` and `action.updated` for the caller's tenant, after the change has committed. Each event has an `id`: reconnect with `Last-Event-ID` to get what you missed, or a `resync` event if it is no longer kept (refetch). The stream sends a heartbeat comment every 25 seconds, and ends with `reauthenticate` when the token expires.
+
+  ```sh
+  curl -N -H "Authorization: Bearer $TOKEN" http://localhost:4000/api/v1/events
+  ```
 
 ## Troubleshooting
 
@@ -235,4 +275,6 @@ security, you see every tenant's rows.
 - **The API is not ready and `checks.postgres` is `down`.** PostgreSQL is not reachable with `DATABASE_URL`. Start it with `docker compose up -d --wait postgres`.
 - **The API exits with `AUTH_ISSUER: Must be an http:// or https:// URL`.** `apps/api/.env` predates authentication. Run `pnpm dev` once, which adds the missing variables, or copy them from `apps/api/.env.example`.
 - **Every request gets `401` with "The access token is not valid for this API."** The API log line `Rejected an invalid access token` names the reason. `issuer` usually means `KEYCLOAK_HOST_PORT` changed, which changes the issuer, without updating `AUTH_ISSUER`.
+- **An export stays `queued`.** No worker is running. Start the `worker` container, or `pnpm dev:worker` next to `pnpm dev`.
+- **The worker exits with `SMTP_URL: ...`.** `apps/api/.env` predates the worker. Run `pnpm dev` once, which adds the missing variables, or copy them from `apps/api/.env.example`.
 - **Requests get `503` "Authentication is temporarily unavailable."** The API cannot fetch Keycloak's keys from `AUTH_JWKS_URL`. Start Keycloak with `docker compose up -d --wait keycloak`.

@@ -1,7 +1,8 @@
 // Runs before `pnpm dev`: makes sure the API can start with hot reload. It creates
 // apps/api/.env from the demo-only example (or adds variables the example gained since), starts
-// the compose PostgreSQL, Redis, Keycloak and storage services (the API verifies tokens against
-// Keycloak's keys and stores files in the buckets), then applies migrations and the demo seed.
+// the compose PostgreSQL, Redis, Keycloak, storage and Mailpit services (the API verifies tokens
+// against Keycloak's keys and stores files in the buckets; `pnpm dev:worker` sends mail through
+// Mailpit), then applies migrations and the demo seed.
 import { execFileSync, execSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -69,7 +70,7 @@ if (conflicts.length > 0) {
   process.exit(1);
 }
 
-const needed = ['postgres', 'redis', 'keycloak', 'storage', 'storage-init'].filter(
+const needed = ['postgres', 'redis', 'keycloak', 'storage', 'storage-init', 'mailpit'].filter(
   (service) => !running.includes(service),
 );
 if (needed.length > 0) {

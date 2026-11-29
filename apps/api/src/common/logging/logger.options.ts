@@ -33,12 +33,13 @@ export const REDACTED_KEYS = [
 
 /**
  * Structured JSON request logging. A request is logged as method, path, status, duration and
- * request id; headers, query strings and bodies are deliberately left out.
+ * request id; headers, query strings and bodies are deliberately left out. `service` names the
+ * process in every line: the API, or the worker that runs from the same image.
  */
-export function createPinoHttpOptions(config: AppConfig): Options {
+export function createPinoHttpOptions(config: AppConfig, service = 'safetyboard-api'): Options {
   return {
     level: config.log.level,
-    base: { service: 'safetyboard-api' },
+    base: { service },
     timestamp: stdTimeFunctions.isoTime,
     formatters: { level: (label) => ({ level: label }) },
     genReqId: (req: IncomingMessage) =>

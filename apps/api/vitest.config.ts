@@ -13,6 +13,7 @@ export default defineConfig({
         // Process entry points: main.ts is exercised by the container healthcheck and
         // export-openapi.ts by `pnpm openapi:generate` (run in CI).
         'src/main.ts',
+        'src/worker.ts',
         'src/openapi/export-openapi.ts',
         // Only meaningful against a real PostgreSQL: the integration suite covers them.
         'src/db/migrations/**',
@@ -25,6 +26,11 @@ export default defineConfig({
         // their pure helpers are unit-tested here.
         'src/{sites,incidents,actions,users,attachments,exports}/*.{controller,service}.ts',
         'src/storage/object-storage.ts',
+        'src/jobs/{bull,job-queues,job-processors,job-runner,tenant-directory,worker.module}.ts',
+        'src/events/{event-bus,event-stream,events.controller,domain-events}.ts',
+        'src/kpi/{kpi-aggregation,kpi.controller}.ts',
+        'src/notifications/*.ts',
+        'src/exports/export-builder.ts',
         'src/users/current-actor.ts',
         'src/audit/audit-trail.ts',
         'src/common/pagination/keyset.ts',

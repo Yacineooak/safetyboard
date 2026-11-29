@@ -30,6 +30,12 @@ export interface KeycloakFixture {
 }
 
 /**
+ * How long Keycloak may take to start and import the realm. Its first start is slow, and slower
+ * still while the other integration suites start their containers in parallel.
+ */
+export const KEYCLOAK_STARTUP_TIMEOUT_MS = 240_000;
+
+/**
  * Keycloak with the same image, the same realm export and the same hostname settings as the
  * compose stack: tokens carry the `localhost:8080` issuer while every call goes to another
  * address, exactly like the API reaching `keycloak:8080` over the compose network.
@@ -51,7 +57,7 @@ export async function startKeycloak(): Promise<KeycloakFixture> {
     ])
     .withExposedPorts(8080, 9000)
     .withWaitStrategy(Wait.forHttp('/health/ready', 9000).forStatusCode(200))
-    .withStartupTimeout(240_000)
+    .withStartupTimeout(KEYCLOAK_STARTUP_TIMEOUT_MS)
     .start();
 
   const baseUrl = `http://${container.getHost()}:${String(container.getMappedPort(8080))}`;

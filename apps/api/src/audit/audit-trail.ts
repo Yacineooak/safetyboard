@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import { REQUEST } from '@nestjs/core';
+import type { EntityManager } from 'typeorm';
 
 import { requestIdOf } from '../common/http/request-id.js';
 import { AuditLogEntry } from '../db/entities/index.js';
@@ -23,7 +24,41 @@ export type AuditAction =
   | 'action.updated'
   | 'action.completed'
   | 'attachment.created'
-  | 'export.created';
+  | 'export.created'
+  | 'export.requested';
+
+export interface AuditEntry {
+  readonly action: AuditAction;
+  readonly entityType: AuditEntityType;
+  readonly entityId: string;
+  readonly diff: Record<string, unknown>;
+}
+
+/**
+ * Inserts one audit entry in the given tenant transaction. For work outside a request (jobs),
+ * which names its actor and the request that started it itself.
+ */
+export async function insertAuditEntry(
+  manager: EntityManager,
+  entry: AuditEntry & {
+    readonly tenantId: string;
+    readonly actorId: string | null;
+    readonly requestId: string | null;
+  },
+): Promise<void> {
+  const repository = manager.getRepository(AuditLogEntry);
+  await repository.save(
+    repository.create({
+      tenantId: entry.tenantId,
+      actorId: entry.actorId,
+      action: entry.action,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      diff: entry.diff,
+      requestId: entry.requestId,
+    }),
+  );
+}
 
 /**
  * Writes audit entries in the request's tenant transaction, so an entry exists exactly when
@@ -38,24 +73,13 @@ export class AuditTrail {
     private readonly actor: CurrentActor,
   ) {}
 
-  async record(entry: {
-    readonly action: AuditAction;
-    readonly entityType: AuditEntityType;
-    readonly entityId: string;
-    readonly diff: Record<string, unknown>;
-  }): Promise<void> {
+  async record(entry: AuditEntry): Promise<void> {
     const actor = await this.actor.get();
-    const repository = this.tenant.getRepository(AuditLogEntry);
-    await repository.save(
-      repository.create({
-        tenantId: this.tenant.tenantId,
-        actorId: actor.userId,
-        action: entry.action,
-        entityType: entry.entityType,
-        entityId: entry.entityId,
-        diff: entry.diff,
-        requestId: requestIdOf(this.request),
-      }),
-    );
+    await insertAuditEntry(this.tenant.manager, {
+      ...entry,
+      tenantId: this.tenant.tenantId,
+      actorId: actor.userId,
+      requestId: requestIdOf(this.request),
+    });
   }
 }

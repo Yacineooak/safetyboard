@@ -2444,6 +2444,89 @@
         }
       }
     },
+    "/api/v1/events": {
+      "get": {
+        "description": "text/event-stream of incident.created, incident.updated and action.updated, each with an id. Reconnect with Last-Event-ID to receive what you missed (a \"resync\" event means some was trimmed: refetch). The stream ends when the access token expires, with a \"reauthenticate\" event; reconnect with a fresh token.",
+        "operationId": "eventsSubscribe",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The event stream."
+          },
+          "400": {
+            "description": "The request is invalid (validation-error, malformed-request or bad-request).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: the caller's roles do not grant this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Retry-After gives the wait in seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server-sent events about the caller's tenant",
+        "tags": ["events"],
+        "x-required-capability": {
+          "capability": "read",
+          "roles": ["admin", "manager", "reporter", "viewer"]
+        }
+      }
+    },
     "/api/v1/incidents/{incidentId}/attachments": {
       "get": {
         "operationId": "attachmentsList",
@@ -2823,8 +2906,8 @@
     },
     "/api/v1/exports/incidents": {
       "post": {
-        "description": "Filters as in the incident list, all optional. Returns a presigned URL to a CSV file (UTF-8, RFC 4180) that expires; the file itself is deleted after a day. Exports have a stricter rate limit than other routes.",
-        "operationId": "exportsExportIncidents",
+        "description": "Filters as in the incident list, all optional. The export runs in the background: poll GET /exports/{id} until it is completed, then download its presigned URL. Exports have a stricter rate limit than other routes.",
+        "operationId": "exportsStart",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -2837,12 +2920,12 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "The export and where to download it.",
+          "202": {
+            "description": "The export is queued.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Export"
+                  "$ref": "#/components/schemas/ExportStatus"
                 }
               }
             }
@@ -2869,16 +2952,6 @@
           },
           "403": {
             "description": "Forbidden: the caller's roles do not grant this action.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable content",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2923,11 +2996,237 @@
             "bearer": []
           }
         ],
-        "summary": "Export incidents as CSV",
+        "summary": "Request a CSV export of incidents",
         "tags": ["exports"],
         "x-required-capability": {
           "capability": "export:csv",
           "roles": ["admin", "manager"]
+        }
+      }
+    },
+    "/api/v1/exports/{id}": {
+      "get": {
+        "description": "Only the user who requested an export can see it. The file expires after a day.",
+        "operationId": "exportsStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid (validation-error, malformed-request or bad-request).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: the caller's roles do not grant this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Retry-After gives the wait in seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The status of one of your exports, and its download URL once completed",
+        "tags": ["exports"],
+        "x-required-capability": {
+          "capability": "export:csv",
+          "roles": ["admin", "manager"]
+        }
+      }
+    },
+    "/api/v1/kpis": {
+      "get": {
+        "description": "Written nightly by the kpi-aggregate job; a day without a run has no entry.",
+        "operationId": "kpiList",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "First day (UTC); defaults to 84 days ago.",
+            "schema": {
+              "description": "First day (UTC); defaults to 84 days ago.",
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Last day (UTC); defaults to today.",
+            "schema": {
+              "description": "Last day (UTC); defaults to today.",
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per aggregated day.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KpiList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid (validation-error, malformed-request or bad-request).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required: the bearer token is missing, invalid or expired. WWW-Authenticate gives the reason.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: the caller's roles do not grant this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Retry-After gives the wait in seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency (database, rate-limit store or token issuer) is unreachable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The tenant's daily figures, oldest first",
+        "tags": ["dashboard"],
+        "x-required-capability": {
+          "capability": "read",
+          "roles": ["admin", "manager", "reporter", "viewer"]
         }
       }
     }
@@ -3823,7 +4122,7 @@
         },
         "additionalProperties": false
       },
-      "Export": {
+      "ExportStatus": {
         "type": "object",
         "properties": {
           "id": {
@@ -3831,19 +4130,32 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "status": {
+            "type": "string",
+            "enum": ["queued", "running", "completed", "failed"]
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
           "rows": {
+            "description": "Once completed: incidents in the file.",
             "type": "integer",
             "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Incidents in the file."
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "description": "Once completed: more than 10000 matched.",
+            "type": "boolean"
           },
           "filename": {
             "type": "string"
           },
           "url": {
+            "description": "Once completed: a fresh presigned GET URL.",
             "type": "string",
-            "format": "uri",
-            "description": "Presigned GET URL for the CSV file."
+            "format": "uri"
           },
           "expires_at": {
             "type": "string",
@@ -3851,7 +4163,80 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
-        "required": ["id", "rows", "filename", "url", "expires_at"],
+        "required": ["id", "status", "progress"],
+        "additionalProperties": false
+      },
+      "KpiList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KpiDay"
+            }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "KpiDay": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "open_incidents": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "overdue_actions": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mean_hours_to_close": {
+            "nullable": true,
+            "description": "Over incidents closed in the 30 days up to the day; null if none.",
+            "type": "number"
+          },
+          "severity_counts": {
+            "type": "object",
+            "properties": {
+              "low": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "medium": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "high": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "critical": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["low", "medium", "high", "critical"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "day",
+          "open_incidents",
+          "overdue_actions",
+          "mean_hours_to_close",
+          "severity_counts"
+        ],
         "additionalProperties": false
       },
       "ProblemDetails": {

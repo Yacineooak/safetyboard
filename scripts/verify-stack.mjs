@@ -1,7 +1,8 @@
 // Verifies the running local stack (`docker compose up -d --wait`) end to end:
 // container health, the imported Keycloak realm and the claims in issued tokens, database
-// roles, schema, seed and row-level security, buckets, every HTTP endpoint, and API
-// authentication with real tokens from a scripted Authorization Code + PKCE sign-in.
+// roles, schema, seed and row-level security, buckets, every HTTP endpoint, API
+// authentication with real tokens from a scripted Authorization Code + PKCE sign-in, the
+// background worker (schedules, KPIs, an asynchronous export) and the live event stream.
 // Plain Node 24, no dependencies.
 // Usage: pnpm stack:verify   (exit code 1 if any check fails)
 import { execFileSync } from 'node:child_process';
@@ -75,7 +76,16 @@ const services = compose('ps', '--all', '--format', 'json')
   .filter(Boolean)
   .map((line) => JSON.parse(line));
 const byName = new Map(services.map((s) => [s.Service, s]));
-for (const name of ['postgres', 'redis', 'keycloak', 'storage', 'mailpit', 'api', 'web']) {
+for (const name of [
+  'postgres',
+  'redis',
+  'keycloak',
+  'storage',
+  'mailpit',
+  'api',
+  'worker',
+  'web',
+]) {
   const s = byName.get(name);
   check(
     `${name} is running and healthy`,
@@ -660,12 +670,76 @@ check(
 );
 
 // ---------------------------------------------------------------------------------------
+section('Background worker');
+const redisCli = (...args) => compose('exec', '-T', 'redis', 'redis-cli', ...args).trim();
+const schedulers = ['kpi-aggregate', 'overdue-reminders', 'maintenance'].map(
+  (queue) => `bull:${queue}:repeat:${queue}-nightly`,
+);
+check(
+  'the nightly KPI, reminder and maintenance schedules are registered',
+  redisCli('EXISTS', ...schedulers) === String(schedulers.length),
+);
+// The worker aggregates today's KPIs for every tenant when it starts.
+const today = new Date().toISOString().slice(0, 10);
+const kpiTenants = async () => {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const rows = psql(`select tenant_id from kpi_daily where day = '${today}' order by 1`);
+    if (rows.length >= seededTenants.length) return rows.map(([id]) => id);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return [];
+};
+check(
+  "today's KPIs exist for every tenant",
+  JSON.stringify(await kpiTenants()) === JSON.stringify(seededTenants),
+);
+const kpis = await asSample(`/kpis?from=${today}&to=${today}`);
+check(
+  "GET /kpis returns the caller's tenant's day",
+  kpis.status === 200 && kpis.json?.items?.length === 1 && kpis.json.items[0].day === today,
+  `${kpis.status} ${kpis.text.slice(0, 200)}`,
+);
+
+// ---------------------------------------------------------------------------------------
+section('Live events');
+// Opens the stream, reads until the server says it is subscribed, then disconnects.
+const events = new AbortController();
+const stream = await fetch(`${API}/api/v1/events`, {
+  headers: { authorization: `Bearer ${sample?.access_token}` },
+  signal: events.signal,
+}).catch(() => undefined);
+let received = '';
+if (stream?.body) {
+  const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+  const deadline = setTimeout(() => events.abort(), 5_000);
+  try {
+    while (!received.includes(': ready\n\n')) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value;
+    }
+  } catch {
+    // Aborted after the deadline; the check below reports what arrived.
+  }
+  clearTimeout(deadline);
+  events.abort();
+}
+check(
+  'GET /events streams text/event-stream and reports when it is subscribed',
+  stream?.status === 200 &&
+    (stream.headers.get('content-type') ?? '').startsWith('text/event-stream') &&
+    received.startsWith('retry: ') &&
+    received.includes(': ready\n\n'),
+  `${stream?.status} ${JSON.stringify(received.slice(0, 80))}`,
+);
+
+// ---------------------------------------------------------------------------------------
 section('Object storage through the API');
-// One real export: the only way to prove that download URLs are signed for the address a
-// browser uses (S3_PUBLIC_ENDPOINT) while the API stores at storage:9000. It leaves an audit
-// entry and a file the exports bucket deletes after a day. Attachments are not uploaded, so
-// the demo incidents stay as seeded.
-const exported = await http(`${API}/api/v1/exports/incidents`, {
+// One real export, built by the worker: the only way to prove that download URLs are signed
+// for the address a browser uses (S3_PUBLIC_ENDPOINT) while the worker stores at storage:9000.
+// It leaves audit entries and a file the exports bucket deletes after a day. Attachments are
+// not uploaded, so the demo incidents stay as seeded.
+const requested = await http(`${API}/api/v1/exports/incidents`, {
   method: 'POST',
   headers: {
     authorization: `Bearer ${sample?.access_token}`,
@@ -673,11 +747,30 @@ const exported = await http(`${API}/api/v1/exports/incidents`, {
   },
   body: JSON.stringify({ status: ['closed'] }),
 });
-const exportUrl = exported.json?.url ?? '';
 check(
-  'an admin can export incidents as CSV',
-  exported.status === 201 && Number.isInteger(exported.json?.rows),
-  `${exported.status} ${exported.text.slice(0, 200)}`,
+  'an admin can request a CSV export, which is queued',
+  requested.status === 202 && requested.json?.status === 'queued' && UUID.test(requested.json.id),
+  `${requested.status} ${requested.text.slice(0, 200)}`,
+);
+const exportStatus = async (id) => {
+  for (let attempt = 0; attempt < 60 && id; attempt += 1) {
+    const status = await asSample(`/exports/${id}`);
+    if (status.status !== 200 || ['completed', 'failed'].includes(status.json?.status)) {
+      return status;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return undefined;
+};
+const exported = await exportStatus(requested.json?.id);
+const exportUrl = exported?.json?.url ?? '';
+check(
+  'the worker completes the export',
+  exported?.status === 200 &&
+    exported.json?.status === 'completed' &&
+    exported.json.progress === 100 &&
+    Number.isInteger(exported.json.rows),
+  `${exported?.status} ${exported?.text.slice(0, 200)}`,
 );
 check(
   'the export URL is presigned for the browser-facing storage address',
@@ -690,7 +783,7 @@ check(
   'the CSV downloads from the host with one line per exported incident',
   csvResponse?.status === 200 &&
     (csvResponse.headers.get('content-disposition') ?? '').startsWith('attachment;') &&
-    csvResponse.text.trimEnd().split('\r\n').length === Number(exported.json?.rows) + 1,
+    csvResponse.text.trimEnd().split('\r\n').length === Number(exported?.json?.rows) + 1,
   `${csvResponse?.status}`,
 );
 const unsigned = exportUrl ? await http(exportUrl.split('?')[0]) : undefined;

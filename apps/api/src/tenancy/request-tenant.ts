@@ -6,6 +6,11 @@ import type { TenantId } from './tenant-id.js';
 export interface TenantScope {
   readonly tenantId: TenantId;
   readonly manager: EntityManager;
+  /**
+   * Runs `callback` once the transaction has committed, never if it rolls back: for side
+   * effects others observe (live events), which must not announce a change that did not happen.
+   */
+  readonly afterCommit: (callback: () => Promise<void> | void) => void;
 }
 
 // Keyed by the request object, so nothing a client sends (headers, body, query) can reach them.

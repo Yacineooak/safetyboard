@@ -198,7 +198,7 @@ describe('row-level security', () => {
       rows<{ table: string; enabled: boolean; forced: boolean; policy: string | null }>(
         client,
         `SELECT c.relname AS table, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
-                (SELECT string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, ','), ';')
+                (SELECT string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, ','), ';' ORDER BY p.policyname)
                    FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policy
            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> $1
@@ -213,7 +213,11 @@ describe('row-level security', () => {
         table: table.table,
         enabled: true,
         forced: true,
-        policy: 'tenant_isolation:ALL:public',
+        // Plus, on tenants only, the owner's directory window (migration 1795824000004).
+        policy:
+          table.table === 'tenants'
+            ? 'tenant_directory:SELECT:safetyboard_owner;tenant_isolation:ALL:public'
+            : 'tenant_isolation:ALL:public',
       });
     }
   });
@@ -223,7 +227,7 @@ describe('row-level security', () => {
       rows<{ table: string; qual: string; check: string }>(
         client,
         `SELECT tablename AS table, qual, with_check AS check FROM pg_policies
-          WHERE schemaname = 'public' ORDER BY tablename`,
+          WHERE schemaname = 'public' AND policyname = 'tenant_isolation' ORDER BY tablename`,
       ),
     );
     const setting = `NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid`;
@@ -232,6 +236,52 @@ describe('row-level security', () => {
       expect(policy.qual, policy.table).toBe(`(${column} = (${setting})`);
       expect(policy.check, policy.table).toBe(policy.qual);
     }
+  });
+
+  it('opens the tenant directory to the owner only while its function runs', async () => {
+    const [policy] = await superuser((client) =>
+      rows<{ qual: string; check: string | null }>(
+        client,
+        `SELECT qual, with_check AS check FROM pg_policies WHERE policyname = 'tenant_directory'`,
+      ),
+    );
+    expect(policy).toEqual({
+      qual: `(current_setting('app.tenant_directory'::text, true) = 'on'::text)`,
+      check: null,
+    });
+
+    const directory = await inTenantTransaction(db.appUrl, undefined, async (client) => ({
+      ids: await rows<{ id: string }>(client, 'SELECT tenant_directory() AS id'),
+      // The window closes when the function returns.
+      afterCall: await rows<{ setting: string }>(
+        client,
+        `SELECT current_setting('app.tenant_directory', true) AS setting`,
+      ),
+      // Setting the variable as the runtime role opens nothing: the policy is the owner's.
+      tenantsWithFlag: await client
+        .query(`SELECT set_config('app.tenant_directory', 'on', true)`)
+        .then(() => rows<{ count: string }>(client, 'SELECT count(*) FROM tenants')),
+      dataWithFlag: await rows<{ count: string }>(client, 'SELECT count(*) FROM incidents'),
+    }));
+    expect(directory.ids.map((r) => r.id).sort()).toEqual(
+      [ALDER, '5de35dab-80d5-4903-85bc-3be5d3c93421'].sort(),
+    );
+    expect(directory.afterCall).toEqual([{ setting: 'off' }]);
+    expect(directory.tenantsWithFlag).toEqual([{ count: '0' }]);
+    expect(directory.dataWithFlag).toEqual([{ count: '0' }]);
+
+    const [fn] = await superuser((client) =>
+      rows<{ definer: boolean; config: string[]; acl: string }>(
+        client,
+        `SELECT prosecdef AS definer, proconfig AS config, proacl::text AS acl
+           FROM pg_proc WHERE proname = 'tenant_directory'`,
+      ),
+    );
+    expect(fn?.definer).toBe(true);
+    expect(fn?.config).toEqual(['search_path=pg_catalog, public']);
+    // No EXECUTE for PUBLIC ("=X/..."): the owner and the runtime role only.
+    expect(fn?.acl).not.toMatch(/(^|[{,])=X/);
+    expect(fn?.acl).toContain('safetyboard_app=X/safetyboard_owner');
   });
 
   it('applies to the schema owner too: without a tenant it sees no rows', async () => {

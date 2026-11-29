@@ -10,6 +10,8 @@ export interface Principal {
   readonly tenantId: TenantId;
   /** Application roles from the `roles` claim. Values that are not application roles are dropped. */
   readonly roles: readonly Role[];
+  /** The token's `exp`: long-lived responses (event streams) end here. */
+  readonly expiresAt: Date;
 }
 
 /** Why a request has no principal. Only the authorization guard turns this into a response. */

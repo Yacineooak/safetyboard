@@ -36,6 +36,11 @@ export class TenantContext {
     return this.manager.getRepository(target);
   }
 
+  /** See {@link TenantScope.afterCommit}. */
+  afterCommit(callback: () => Promise<void> | void): void {
+    this.scope().afterCommit(callback);
+  }
+
   private scope(): TenantScope {
     const scope = tenantScopeOf(this.request);
     if (scope === undefined) throw new TenantScopeMissingError();

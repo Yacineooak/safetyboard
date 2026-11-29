@@ -22,6 +22,7 @@ import { paginate } from '../common/pagination/keyset.js';
 import { containsPattern } from '../common/pagination/search.js';
 import { ProblemException } from '../common/problem/problem.exception.js';
 import { AuditLogEntry, CorrectiveAction, Incident, Site, User } from '../db/entities/index.js';
+import { DomainEvents } from '../events/domain-events.js';
 import { TenantContext } from '../tenancy/tenant-context.js';
 import { CurrentActor } from '../users/current-actor.js';
 import { nextReference } from './incident-references.js';
@@ -85,6 +86,7 @@ export class IncidentsService {
     private readonly tenant: TenantContext,
     private readonly actor: CurrentActor,
     private readonly audit: AuditTrail,
+    private readonly events: DomainEvents,
   ) {}
 
   async list(query: ListIncidentsQuery): Promise<Page<IncidentDto>> {
@@ -160,6 +162,7 @@ export class IncidentsService {
         entityId: incident.id,
         diff: { created: snapshotOf(incident, AUDITED) },
       });
+      this.events.incident('incident.created', incident);
       return { status: 201, body: toIncidentDto(incident) };
     };
 
@@ -213,6 +216,7 @@ export class IncidentsService {
       entityId: id,
       diff: changes,
     });
+    this.events.incident('incident.updated', saved);
     return toIncidentDto(saved);
   }
 
@@ -252,6 +256,7 @@ export class IncidentsService {
       entityId: id,
       diff: { status: { from: incident.status, to: body.to } },
     });
+    this.events.incident('incident.updated', saved);
     return this.detail(saved);
   }
 

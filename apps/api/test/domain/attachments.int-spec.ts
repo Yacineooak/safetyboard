@@ -3,26 +3,21 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AttachmentDto } from '../../src/attachments/attachments.schemas.js';
 import { MAX_ATTACHMENT_BYTES } from '../../src/attachments/file-checks.js';
-import { BOM } from '../../src/exports/csv.js';
-import type { ExportDto } from '../../src/exports/exports.schemas.js';
 import type { IncidentDto } from '../../src/incidents/incidents.schemas.js';
-import { ALDER, BIRCH, startDomainApp, type DomainFixture } from '../support/domain-app.js';
+import { ALDER, startDomainApp, type DomainFixture } from '../support/domain-app.js';
 import { withClient } from '../support/postgres.js';
-import { ATTACHMENTS_BUCKET, EXPORTS_BUCKET } from '../support/storage.js';
+import { ATTACHMENTS_BUCKET } from '../support/storage.js';
 
 /*
- * Attachments and CSV exports end to end: PostgreSQL as safetyboard_app and RustFS (the
- * compose image) through the AWS SDK. Download URLs live 2 seconds here, so expiry is tested
- * for real; exports are limited to 3 per user and window.
+ * Attachments end to end: PostgreSQL as safetyboard_app and RustFS (the compose image)
+ * through the AWS SDK. Download URLs live 2 seconds here, so expiry is tested for real. CSV
+ * exports, which now run in the worker, are tested in test/jobs/jobs.int-spec.ts.
  */
-
-const CRLF = String.fromCharCode(13, 10);
 
 let f: DomainFixture;
 let site: string;
 
 const MANAGER = 'manager@alder.example';
-const ADMIN = 'admin@alder.example';
 const REPORTER = 'reporter@alder.example';
 const REPORTER2 = 'reporter2@alder.example';
 const VIEWER = 'viewer@alder.example';
@@ -74,11 +69,7 @@ const storedKeys = (incidentId: string) =>
 beforeAll(async () => {
   f = await startDomainApp({
     storage: true,
-    env: {
-      ATTACHMENT_URL_TTL_SECONDS: '2',
-      EXPORT_URL_TTL_SECONDS: '2',
-      RATE_LIMIT_EXPORT_MAX_REQUESTS: '3',
-    },
+    env: { ATTACHMENT_URL_TTL_SECONDS: '2' },
   });
   const [row] = await f.sql<{ id: string }>(
     'SELECT id FROM sites WHERE tenant_id = $1 ORDER BY name LIMIT 1',
@@ -338,121 +329,6 @@ describe('downloading attachments', () => {
       'incident.created',
       'attachment.created',
     ]);
-  });
-});
-
-describe('CSV export', () => {
-  async function exportAs(as: string, filters: Record<string, unknown> = {}) {
-    return f
-      .http()
-      .post('/api/v1/exports/incidents')
-      .set('Authorization', await f.auth(as))
-      .send(filters);
-  }
-
-  it("writes exactly the tenant's incidents, neutralizes formulas, and audits the export", async () => {
-    await incident();
-    const evil = (
-      await f
-        .http()
-        .post('/api/v1/incidents')
-        .set('Authorization', await f.auth(REPORTER))
-        .send({
-          site_id: site,
-          title: '=HYPERLINK("http://evil.example","open")',
-          description: 'A title written as a spreadsheet formula.',
-          severity: 'low',
-          occurred_at: new Date(Date.now() - 60_000).toISOString(),
-        })
-        .expect(201)
-    ).body as IncidentDto;
-
-    const response = await exportAs(ADMIN);
-    expect(response.status, JSON.stringify(response.body)).toBe(201);
-    const exported = response.body as ExportDto;
-
-    const csv = await (await fetch(exported.url)).text();
-    const lines = csv.replace(BOM, '').trimEnd().split(CRLF);
-    expect(lines[0]).toBe(
-      'reference,title,severity,status,site,occurred_at,reported_by,assigned_to,created_at,closed_at',
-    );
-    expect(lines).toHaveLength(exported.rows + 1);
-
-    const references = lines.slice(1).map((line) => line.split(',')[0]);
-    const alder = (
-      await f.sql<{ reference: string }>('SELECT reference FROM incidents WHERE tenant_id = $1', [
-        ALDER,
-      ])
-    ).map((row) => row.reference);
-    expect([...references].sort()).toEqual([...alder].sort());
-    expect(csv).toContain(`${evil.reference},"'=HYPERLINK(""http://evil.example"",""open"")"`);
-
-    expect(await storage().keys(EXPORTS_BUCKET, `${ALDER}/exports/`)).toContain(
-      `${ALDER}/exports/${exported.id}.csv`,
-    );
-    const [audit] = await f.sql<{ action: string; diff: { rows: number } }>(
-      'SELECT action, diff FROM audit_log WHERE entity_id = $1',
-      [exported.id],
-    );
-    expect(audit).toMatchObject({ action: 'export.created', diff: { rows: exported.rows } });
-  });
-
-  it('applies the filters and keeps the tenants apart', async () => {
-    const closed = await exportAs(ADMIN, { status: ['closed'] });
-    const [{ count } = { count: 0 }] = await f.sql<{ count: number }>(
-      `SELECT count(*)::int AS count FROM incidents WHERE tenant_id = $1 AND status = 'closed'`,
-      [ALDER],
-    );
-    expect((closed.body as ExportDto).rows).toBe(count);
-
-    const birch = await exportAs('admin@birch.example');
-    const csv = await (await fetch((birch.body as ExportDto).url)).text();
-    const exportedIds = csv
-      .replace(BOM, '')
-      .trimEnd()
-      .split(CRLF)
-      .slice(1)
-      .map((line) => line.split(',')[0]);
-    const birchReferences = (
-      await f.sql<{ reference: string }>('SELECT reference FROM incidents WHERE tenant_id = $1', [
-        BIRCH,
-      ])
-    ).map((row) => row.reference);
-    expect([...exportedIds].sort()).toEqual([...birchReferences].sort());
-    expect(csv).not.toContain('Cracked guard on the band saw');
-    expect(await storage().keys(EXPORTS_BUCKET, `${BIRCH}/exports/`)).toHaveLength(1);
-  });
-
-  it.each([REPORTER, VIEWER])('is not open to %s', async (as) => {
-    expect((await exportAs(as)).status).toBe(403);
-  });
-
-  it('rejects unknown filters with 400', async () => {
-    const response = await exportAs(MANAGER, { tenant_id: BIRCH });
-    expect(response.status).toBe(400);
-  });
-
-  it('has its own, stricter rate limit per user, with Retry-After', async () => {
-    const statuses: number[] = [];
-    for (let i = 0; i < 3; i += 1) statuses.push((await exportAs('manager@birch.example')).status);
-    const limited = await exportAs('manager@birch.example');
-
-    expect(statuses).toEqual([201, 201, 201]);
-    expect(limited.status).toBe(429);
-    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
-    // Other routes are unaffected for the same user.
-    await f
-      .http()
-      .get('/api/v1/incidents')
-      .set('Authorization', await f.auth('manager@birch.example'))
-      .expect(200);
-  });
-
-  it('hands out a URL that expires', async () => {
-    const { url } = (await exportAs(MANAGER)).body as ExportDto;
-    expect((await fetch(url)).status).toBe(200);
-    await delay(3_500);
-    expect((await fetch(url)).status).toBe(403);
   });
 });
 

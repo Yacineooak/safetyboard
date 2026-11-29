@@ -70,6 +70,8 @@ const claimsSchema = z.object({
   sub: z.string().min(1).max(255),
   typ: z.literal('Bearer'),
   roles: z.array(z.string()).optional(),
+  // Required and checked by jose already; read here for its value.
+  exp: z.number(),
 });
 
 function classify(error: unknown): unknown {
@@ -159,6 +161,7 @@ export class AccessTokenVerifier {
       subject: claims.data.sub,
       tenantId,
       roles: [...new Set((claims.data.roles ?? []).filter(isRole))],
+      expiresAt: new Date(claims.data.exp * 1000),
     };
   }
 }

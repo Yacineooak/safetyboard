@@ -36,6 +36,9 @@ const createSiteSchema = z.strictObject({
   failAfterWrite: z.boolean().optional(),
 });
 
+/** Effects registered with `afterCommit` that actually ran. */
+export const committedEffects: string[] = [];
+
 /** Contexts captured by `/capture`, to prove they stop working once the request is over. */
 export const capturedContexts: TenantContext[] = [];
 
@@ -125,6 +128,19 @@ class TenancyProbeController {
   async remove(@Param('id', { schema: z.uuid() }) id: string): Promise<{ affected: number }> {
     const result = await this.tenant.getRepository(Site).delete({ id });
     return { affected: result.affected ?? 0 };
+  }
+
+  @Get('after-commit/:mode')
+  afterCommit(@Param('mode') mode: string): { registered: true } {
+    this.tenant.afterCommit(() => {
+      committedEffects.push(`first:${mode}`);
+    });
+    this.tenant.afterCommit(() => {
+      if (mode === 'failing-effect') throw new Error('the effect failed');
+      committedEffects.push(`second:${mode}`);
+    });
+    if (mode === 'rollback') throw new ProblemException('conflict', 'Rolled back on purpose.');
+    return { registered: true };
   }
 
   @Get('capture')

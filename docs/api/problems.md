@@ -110,7 +110,6 @@ The workflow is `reported → investigating → corrective_action → closed`, p
 `422`. The request is well-formed but cannot be applied:
 
 - an `Idempotency-Key` reused with a different body, or by another user;
-- an export that would exceed 10,000 incidents: narrow the filters;
 - a reference to a row that does not exist in your tenant, such as a `site_id`, `assigned_to` or `owner_id`. `errors` points at the field. Rows of other tenants are reported exactly like missing ones.
 
 ## rate-limited
@@ -131,6 +130,7 @@ degrading silently:
 - when no database connection or transaction can be obtained for a request, so nothing runs
   outside its tenant transaction;
 - when object storage cannot be reached (`File storage is temporarily unavailable.`): nothing is recorded for an upload that could not be stored;
+- when the job queue cannot be reached (`Exports are temporarily unavailable.`): an export that could not be queued is not recorded either, and the request can be retried;
 - when the token issuer's signing keys (JWKS) cannot be fetched, so no token can be verified.
   The `detail` is "Authentication is temporarily unavailable." The token may be valid, so
   clients should retry rather than sign the user out.

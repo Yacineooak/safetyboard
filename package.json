@@ -13,6 +13,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "node scripts/dev-setup.mjs && turbo run dev",
+    "dev:worker": "pnpm --filter @safetyboard/api dev:worker",
     "lint": "turbo run lint && eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "turbo run typecheck",

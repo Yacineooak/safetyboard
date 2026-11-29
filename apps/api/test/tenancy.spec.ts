@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { TenantScopeMissingError } from '../src/tenancy/tenant-context.js';
 import { FakeDataSource } from './support/fake-data-source.js';
-import { asTenant, capturedContexts, TenancyProbeModule } from './support/tenancy-probe.js';
+import {
+  asTenant,
+  capturedContexts,
+  committedEffects,
+  TenancyProbeModule,
+} from './support/tenancy-probe.js';
 import { createTestApp } from './support/test-app.js';
 import { bearer } from './support/tokens.js';
 
@@ -201,6 +206,38 @@ describe('tenant transaction per request', () => {
   it('refuses a tenant transaction for a request without a tenant', async () => {
     const http = await start(new FakeDataSource());
     await http.get('/api/v1/test-tenancy/public-outside').expect(500);
+  });
+
+  it('runs after-commit effects once committed, in order, and never after a rollback', async () => {
+    committedEffects.length = 0;
+    const database = new FakeDataSource();
+    const http = await start(database);
+    const auth = await asTenant(ALDER);
+
+    await http.get('/api/v1/test-tenancy/after-commit/ok').set('Authorization', auth).expect(200);
+    await http
+      .get('/api/v1/test-tenancy/after-commit/rollback')
+      .set('Authorization', auth)
+      .expect(409);
+    // A failing effect is logged; the committed request still succeeds, later effects run.
+    await http
+      .get('/api/v1/test-tenancy/after-commit/failing-effect')
+      .set('Authorization', auth)
+      .expect(200);
+
+    expect(committedEffects).toEqual(['first:ok', 'second:ok', 'first:failing-effect']);
+    expect(database.outcomes).toEqual(['committed', 'rolled back', 'committed']);
+  });
+
+  it('runs no after-commit effect when COMMIT fails', async () => {
+    committedEffects.length = 0;
+    const http = await start(new FakeDataSource({ failToCommit: new Error('serialization') }));
+
+    await http
+      .get('/api/v1/test-tenancy/after-commit/ok')
+      .set('Authorization', await asTenant(ALDER))
+      .expect(500);
+    expect(committedEffects).toEqual([]);
   });
 
   it('stops serving the transaction once the request has finished', async () => {

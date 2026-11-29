@@ -14,18 +14,22 @@ describe('TenantContext', () => {
     const getRepository = vi.fn(() => repository);
     const manager = { getRepository } as unknown as EntityManager;
     const request = {};
-    bindTenantScope(request, { tenantId, manager });
+    const afterCommit = vi.fn();
+    bindTenantScope(request, { tenantId, manager, afterCommit });
     const context = new TenantContext(request);
+    const effect = () => undefined;
 
     expect(context.tenantId).toBe(tenantId);
     expect(context.manager).toBe(manager);
     expect(context.getRepository(Site)).toBe(repository);
     expect(getRepository).toHaveBeenCalledExactlyOnceWith(Site);
+    context.afterCommit(effect);
+    expect(afterCommit).toHaveBeenCalledExactlyOnceWith(effect);
   });
 
   it('refuses to work outside a tenant transaction', () => {
     const request = {};
-    bindTenantScope(request, { tenantId, manager: {} as EntityManager });
+    bindTenantScope(request, { tenantId, manager: {} as EntityManager, afterCommit: vi.fn() });
     unbindTenantScope(request);
     const context = new TenantContext(request);
 

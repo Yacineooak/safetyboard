@@ -141,8 +141,9 @@ services:
     environment:
       MP_MAX_MESSAGES: '500'
     ports:
-      # Web UI only. SMTP (1025) stays on the compose network.
+      # Web UI, and SMTP for a worker started outside Docker (`pnpm dev:worker`).
       - 127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025
+      - 127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025
     security_opt: ['no-new-privileges:true']
     healthcheck:
       test: [CMD, /mailpit, readyz]
@@ -200,6 +201,49 @@ services:
         condition: service_healthy
       storage-init:
         condition: service_completed_successfully
+    <<: *app-hardening
+
+  # Background jobs (BullMQ, ADR-0008), from the API image: nightly KPIs, overdue reminders
+  # sent through Mailpit, CSV exports and maintenance. No published port; its healthcheck asks
+  # the worker's loopback-only /health.
+  worker:
+    image: safetyboard-api:local
+    pull_policy: never
+    command: [node, dist/worker.js]
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://safetyboard_app:${SAFETYBOARD_APP_PASSWORD:-demo-only-app}@postgres:5432/safetyboard
+      REDIS_URL: redis://default:${REDIS_PASSWORD:-demo-only-redis}@redis:6379/0
+      # Shared settings the worker validates like the api does; it never verifies tokens.
+      AUTH_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/safetyboard
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: http://localhost:${S3_HOST_PORT:-9000}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-demo-only-s3-access}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-demo-only-s3-secret}
+      SMTP_URL: smtp://mailpit:1025
+      WORKER_HEALTH_PORT: '4001'
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 6
+    # Lets active jobs finish before the container is killed (BullMQ graceful close).
+    stop_grace_period: 30s
     <<: *app-hardening
 
   web:

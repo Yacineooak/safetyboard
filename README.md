@@ -10,9 +10,10 @@ A multi-tenant web application for reporting safety incidents and tracking corre
 > - the database layer (M3): migrations for every table, tenant isolation enforced by PostgreSQL row-level security, one tenant-scoped transaction per request, a seed with two demo tenants, and a Testcontainers isolation suite;
 > - authentication and authorization (M4): Keycloak access tokens verified against a cached JWKS, the tenant taken from the token only, deny-by-default access policies on every route, the role matrix with a test for every cell, and rate limits per IP and per user;
 > - the domain API (M5): sites, incidents with a tested state machine, per-tenant references, optimistic locking and idempotent creation, corrective actions, an audit trail written in the same transaction, and cursor pagination;
-> - attachments and exports (M6): uploads to S3-compatible storage validated by content sniffing and size, presigned expiring downloads, and rate-limited CSV exports with formula injection neutralized.
+> - attachments and exports (M6): uploads to S3-compatible storage validated by content sniffing and size, presigned expiring downloads, and rate-limited CSV exports with formula injection neutralized;
+> - background jobs and live events (M7): a separate BullMQ worker for nightly KPIs, overdue-action reminders by email and asynchronous CSV exports, with retries, a dead-letter queue and graceful shutdown, plus a tenant-scoped server-sent event stream fed through Redis and resumable with `Last-Event-ID`.
 >
-> Background jobs, live updates and the UI come next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> The web UI comes next, milestone by milestone; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 

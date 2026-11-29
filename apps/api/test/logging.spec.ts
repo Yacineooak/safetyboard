@@ -4,6 +4,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { Public } from '../src/auth/access-policy.js';
+import { createPinoHttpOptions } from '../src/common/logging/logger.options.js';
+import type { AppConfig } from '../src/config/env.js';
 import { createTestApp } from './support/test-app.js';
 
 @Public()
@@ -103,5 +105,15 @@ describe('structured request logging', () => {
 
     await lineFor(logs, 'log-test-5');
     expect(logs.some((entry) => entry.request_id === 'log-test-4')).toBe(false);
+  });
+});
+
+describe('the service field', () => {
+  it('names the API by default, and the worker when it asks', () => {
+    const config = { log: { level: 'info' } } as AppConfig;
+    expect(createPinoHttpOptions(config).base).toEqual({ service: 'safetyboard-api' });
+    expect(createPinoHttpOptions(config, 'safetyboard-worker').base).toEqual({
+      service: 'safetyboard-worker',
+    });
   });
 });

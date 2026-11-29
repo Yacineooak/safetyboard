@@ -20,8 +20,11 @@ import { TEST_ISSUER, testKeySet } from './tokens.js';
 export interface TestAppOptions {
   /** Environment overrides on top of a minimal valid test environment. */
   readonly env?: Readonly<Record<string, string>>;
-  /** Stand-in for the ioredis client (only `ping` is used outside the throttler). */
-  readonly redis?: { ping(): Promise<'PONG'> };
+  /**
+   * Stand-in for the ioredis client: `ping` for readiness and, optionally, `eval` for live
+   * events (without it, publishing after commit fails and is logged).
+   */
+  readonly redis?: { ping(): Promise<'PONG'>; eval?(...args: unknown[]): Promise<unknown> };
   /**
    * The TypeORM data source. Defaults to a fake that cannot connect, so no test opens a socket
    * by accident; `'real'` keeps the data source built from `DATABASE_URL` (integration tests).

@@ -1,7 +1,7 @@
 import { INCIDENT_STATUSES, SEVERITIES } from '@safetyboard/shared';
 import { z } from 'zod';
 
-/** A synchronous export stays bounded; larger ones move to the background job (M7). */
+/** One export file holds at most this many incidents; the status says when more matched. */
 export const MAX_EXPORT_ROWS = 10_000;
 
 export const exportIncidentsSchema = z
@@ -15,13 +15,25 @@ export const exportIncidentsSchema = z
   .meta({ id: 'ExportIncidents' });
 export type ExportIncidents = z.infer<typeof exportIncidentsSchema>;
 
-export const exportSchema = z
+export const EXPORT_STATES = ['queued', 'running', 'completed', 'failed'] as const;
+
+export const exportStatusSchema = z
   .object({
     id: z.uuid(),
-    rows: z.number().int().meta({ description: 'Incidents in the file.' }),
-    filename: z.string(),
-    url: z.url().meta({ description: 'Presigned GET URL for the CSV file.' }),
-    expires_at: z.iso.datetime(),
+    status: z.enum(EXPORT_STATES),
+    progress: z.number().int().min(0).max(100),
+    rows: z
+      .number()
+      .int()
+      .optional()
+      .meta({ description: 'Once completed: incidents in the file.' }),
+    truncated: z
+      .boolean()
+      .optional()
+      .meta({ description: `Once completed: more than ${String(MAX_EXPORT_ROWS)} matched.` }),
+    filename: z.string().optional(),
+    url: z.url().optional().meta({ description: 'Once completed: a fresh presigned GET URL.' }),
+    expires_at: z.iso.datetime().optional(),
   })
-  .meta({ id: 'Export' });
-export type ExportDto = z.infer<typeof exportSchema>;
+  .meta({ id: 'ExportStatus' });
+export type ExportStatusDto = z.infer<typeof exportStatusSchema>;

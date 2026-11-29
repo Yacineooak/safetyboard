@@ -1,6 +1,6 @@
 # ADR-0007: Attachments and CSV exports
 
-- Status: accepted
+- Status: accepted; export delivery superseded by [ADR-0008](0008-background-jobs-and-live-events.md) (asynchronous exports)
 - Date: 2026-11-29
 
 ## Context
