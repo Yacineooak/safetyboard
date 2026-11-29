@@ -473,11 +473,13 @@ check(
   openapi.status === 200 && openapi.json?.openapi === '3.0.3',
   String(openapi.status),
 );
-const home = await http(`${WEB}/`);
+const webHealth = await http(`${WEB}/api/health`);
+check('web liveness answers', webHealth.status === 200, String(webHealth.status));
+const signInPage = await http(`${WEB}/login`);
 check(
-  'web home page renders',
-  home.status === 200 && home.text.includes('SafetyBoard'),
-  String(home.status),
+  'web sign-in page renders',
+  signInPage.status === 200 && signInPage.text.includes('Sign in to SafetyBoard'),
+  String(signInPage.status),
 );
 
 // ---------------------------------------------------------------------------------------
@@ -594,6 +596,200 @@ for (const [description, token] of [
     `${rejected.status} ${rejected.headers.get('www-authenticate')}`,
   );
 }
+
+// ---------------------------------------------------------------------------------------
+section('Web BFF (sign-in, session cookies, CSRF, sign-out)');
+// Drives the web app like a browser: one cookie jar per origin, redirects read, not followed.
+class CookieJar {
+  cookies = new Map();
+  store(response) {
+    for (const line of response.headers.getSetCookie()) {
+      const [pair, ...attributes] = line.split(';').map((part) => part.trim());
+      const name = pair.slice(0, pair.indexOf('='));
+      const value = pair.slice(pair.indexOf('=') + 1);
+      const flags = attributes.map((attribute) => attribute.toLowerCase());
+      if (value === '' || flags.includes('max-age=0')) this.cookies.delete(name);
+      else this.cookies.set(name, { value, flags });
+    }
+  }
+  header() {
+    return [...this.cookies].map(([name, { value }]) => `${name}=${value}`).join('; ');
+  }
+}
+const browserFetch = async (jar, url, init = {}) => {
+  const response = await fetch(url, {
+    redirect: 'manual',
+    ...init,
+    headers: { cookie: jar.header(), ...init.headers },
+  });
+  jar.store(response);
+  return response;
+};
+const webJar = new CookieJar();
+const keycloakJar = new CookieJar();
+const bffUser = expected[0];
+const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
+
+const signedOutPage = await browserFetch(webJar, `${WEB}/incidents?status=reported`);
+check(
+  'a signed-out page visit goes to sign in, keeping its path',
+  signedOutPage.status === 303 &&
+    new URL(signedOutPage.headers.get('location') ?? '', WEB).href ===
+      `${WEB}/login?returnTo=%2Fincidents%3Fstatus%3Dreported`,
+  `${signedOutPage.status} ${signedOutPage.headers.get('location')}`,
+);
+const signedOutBff = await browserFetch(webJar, `${WEB}/api/v1/me`);
+check(
+  'the BFF answers 401 without a session',
+  signedOutBff.status === 401 && (await signedOutBff.json()).type?.endsWith('#unauthorized'),
+  String(signedOutBff.status),
+);
+
+const startSignIn = await browserFetch(webJar, `${WEB}/api/auth/login?returnTo=%2F`);
+const authorizeUrl = new URL(startSignIn.headers.get('location') ?? 'about:blank');
+const loginCookie = webJar.cookies.get('__Host-sb-login');
+check(
+  'sign-in goes to Keycloak with PKCE (S256), state, nonce and the exact redirect URI',
+  startSignIn.status === 303 &&
+    `${authorizeUrl.origin}${authorizeUrl.pathname}` === `${ISSUER}/protocol/openid-connect/auth` &&
+    authorizeUrl.searchParams.get('code_challenge_method') === 'S256' &&
+    Boolean(authorizeUrl.searchParams.get('code_challenge')) &&
+    Boolean(authorizeUrl.searchParams.get('state')) &&
+    Boolean(authorizeUrl.searchParams.get('nonce')) &&
+    authorizeUrl.searchParams.get('redirect_uri') === `${WEB}/api/auth/callback`,
+  `${startSignIn.status} ${authorizeUrl.origin}${authorizeUrl.pathname}`,
+);
+check(
+  'the sign-in attempt is sealed in a short-lived httpOnly cookie',
+  ['httponly', 'secure', 'samesite=lax', 'path=/', 'max-age=600'].every((flag) =>
+    loginCookie?.flags.includes(flag),
+  ),
+  loginCookie?.flags.join(' '),
+);
+
+const loginForm = await browserFetch(keycloakJar, authorizeUrl);
+const loginAction = /<form[^>]*\bid="kc-form-login"[^>]*>/
+  .exec(await loginForm.text())?.[0]
+  ?.match(/action="([^"]+)"/)?.[1]
+  ?.replaceAll('&amp;', '&');
+const credentials = loginAction
+  ? await browserFetch(keycloakJar, loginAction, {
+      method: 'POST',
+      body: new URLSearchParams({
+        username: bffUser.username,
+        password: setting('SAFETYBOARD_DEMO_PASSWORD', 'demo-only-Passw0rd'),
+        credentialId: '',
+      }),
+    })
+  : undefined;
+const callbackUrl = credentials?.headers.get('location') ?? '';
+const finishSignIn = callbackUrl.startsWith(`${WEB}/api/auth/callback?`)
+  ? await browserFetch(webJar, callbackUrl)
+  : undefined;
+check(
+  'the callback redeems the code and lands where the user was going',
+  finishSignIn?.status === 303 && finishSignIn.headers.get('location') === `${WEB}/`,
+  `${finishSignIn?.status} ${finishSignIn?.headers.get('location')}`,
+);
+const sessionCookies = [...webJar.cookies].filter(([name]) => name.startsWith('__Host-sb-session'));
+check(
+  'the session cookies are httpOnly, Secure, SameSite=Lax and sealed (no token inside)',
+  sessionCookies.length > 0 &&
+    sessionCookies.every(
+      ([, { value, flags }]) =>
+        ['httponly', 'secure', 'samesite=lax', 'path=/'].every((flag) => flags.includes(flag)) &&
+        !JWT.test(value),
+    ),
+  sessionCookies.map(([name, { flags }]) => `${name}: ${flags.join(' ')}`).join(' | '),
+);
+const readable = [...webJar.cookies].filter(([, { flags }]) => !flags.includes('httponly'));
+check(
+  'the only cookie scripts can read is the CSRF token, and it is not a token',
+  readable.length === 1 &&
+    readable[0][0] === '__Host-sb-csrf' &&
+    readable[0][1].flags.includes('samesite=strict') &&
+    !JWT.test(readable[0][1].value),
+  readable.map(([name]) => name).join(', '),
+);
+check('the sign-in cookie is spent', !webJar.cookies.has('__Host-sb-login'));
+
+const dashboard = await browserFetch(webJar, `${WEB}/`);
+const dashboardHtml = await dashboard.text();
+check(
+  "the dashboard renders the user's name and figures, and no token reaches the page",
+  dashboard.status === 200 &&
+    dashboardHtml.includes(`${bffUser.firstName} ${bffUser.lastName}`) &&
+    dashboardHtml.includes('Open incidents') &&
+    !JWT.test(dashboardHtml),
+  `${dashboard.status}, JWT in page: ${JWT.test(dashboardHtml)}`,
+);
+const bffMe = await browserFetch(webJar, `${WEB}/api/v1/me`, {
+  headers: { 'sec-fetch-site': 'same-origin' },
+});
+const bffMeBody = await bffMe.json();
+check(
+  'browser code reaches the API through the BFF with the session cookie',
+  bffMe.status === 200 &&
+    bffMeBody.sub === users.find((u) => u.username === bffUser.username)?.id &&
+    bffMeBody.tenant_id === bffUser.attributes.tenant_id[0],
+  `${bffMe.status} ${JSON.stringify(bffMeBody).slice(0, 120)}`,
+);
+const embedded = await browserFetch(webJar, `${WEB}/api/v1/me`, {
+  headers: { 'sec-fetch-site': 'cross-site' },
+});
+check('another site cannot read through the BFF (403)', embedded.status === 403);
+const csrfToken = webJar.cookies.get('__Host-sb-csrf')?.value ?? '';
+const bffPost = (headers) =>
+  browserFetch(webJar, `${WEB}/api/v1/incidents`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: '{}',
+  });
+const refused = [
+  await bffPost({ origin: WEB }),
+  await bffPost({ origin: 'http://evil.example', 'x-csrf-token': csrfToken }),
+  await bffPost({ 'x-csrf-token': csrfToken }),
+];
+check(
+  'state changes need this origin and the CSRF token (403 otherwise)',
+  refused.every((response) => response.status === 403),
+  refused.map((response) => response.status).join(','),
+);
+// An empty body: the API refuses it, so nothing is created; the 400 proves it got through.
+const accepted = await bffPost({ origin: WEB, 'x-csrf-token': csrfToken });
+check(
+  'with both, the request reaches the API',
+  accepted.status === 400 && (await accepted.json()).type?.endsWith('#validation-error'),
+  String(accepted.status),
+);
+
+const signOut = (token) =>
+  browserFetch(webJar, `${WEB}/api/auth/logout`, {
+    method: 'POST',
+    headers: { origin: WEB, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ csrf_token: token }),
+  });
+const forgedSignOut = await signOut('forged');
+check('sign-out refuses a wrong CSRF token', forgedSignOut.status === 403);
+const signedOut = await signOut(csrfToken);
+const endSession = new URL(signedOut.headers.get('location') ?? 'about:blank');
+check(
+  'sign-out deletes the cookies and ends the Keycloak session (RP-initiated logout)',
+  signedOut.status === 303 &&
+    `${endSession.origin}${endSession.pathname}` === `${ISSUER}/protocol/openid-connect/logout` &&
+    Boolean(endSession.searchParams.get('id_token_hint')) &&
+    endSession.searchParams.get('post_logout_redirect_uri') === `${WEB}/` &&
+    webJar.cookies.size === 0,
+  `${signedOut.status} ${endSession.pathname}, cookies left: ${[...webJar.cookies.keys()].join(',')}`,
+);
+const backHome = await browserFetch(keycloakJar, endSession);
+check(
+  'Keycloak returns to the app without a confirmation page',
+  backHome.status === 302 && backHome.headers.get('location') === `${WEB}/`,
+  `${backHome.status} ${backHome.headers.get('location')}`,
+);
+const afterSignOut = await browserFetch(webJar, `${WEB}/api/v1/me`);
+check('the BFF answers 401 after sign-out', afterSignOut.status === 401);
 
 // ---------------------------------------------------------------------------------------
 section('Domain API (read-only, as the first demo user)');

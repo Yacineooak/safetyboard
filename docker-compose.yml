@@ -255,10 +255,22 @@ services:
       NODE_ENV: production
       PORT: '3000'
       HOSTNAME: 0.0.0.0
+      # The BFF (ADR-0009). Browsers use these origins; the server calls the API and Keycloak
+      # over the compose network, and tokens keep the browser-facing issuer.
+      APP_ORIGIN: http://localhost:${WEB_HOST_PORT:-3000}
+      API_INTERNAL_URL: http://api:4000
+      OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/safetyboard
+      OIDC_INTERNAL_URL: http://keycloak:8080
+      OIDC_CLIENT_ID: safetyboard-web
+      OIDC_CLIENT_SECRET: ${SAFETYBOARD_WEB_CLIENT_SECRET:-demo-only-web-client-secret}
+      # Seals the session cookies (at least 32 characters).
+      SESSION_SECRET: ${SESSION_SECRET:-demo-only-session-secret-0123456789abcdef}
     ports:
       - 127.0.0.1:${WEB_HOST_PORT:-3000}:3000
     depends_on:
       api:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
     <<: *app-hardening
     tmpfs: [/tmp, /app/apps/web/.next/cache]

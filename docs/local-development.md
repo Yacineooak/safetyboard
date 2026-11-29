@@ -41,7 +41,7 @@ The `worker` container runs the background jobs from the same image as the API
 
 | Service         | URL (host)                                                   | Notes                                                |
 | --------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
-| Web             | http://localhost:3000                                        | Next.js standalone server                            |
+| Web             | http://localhost:3000                                        | Next.js BFF; sign in with any demo user              |
 | API             | http://localhost:4000/api/v1/health/ready                    | NestJS; readiness checks Redis and PostgreSQL        |
 | API docs        | http://localhost:4000/api/docs                               | Swagger UI; raw document at `/api/docs/openapi.json` |
 | Keycloak        | http://localhost:8080/admin                                  | Admin console: `admin` / `demo-only-keycloak-admin`  |
@@ -82,6 +82,13 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - `roles`, the user's realm roles (`admin`, `manager`, `reporter`, `viewer`).
 - **Tenant attribute.** `tenant_id` is declared in the realm's user profile with **view/edit permission for admins only**. Users cannot see or change their tenant in the account console.
 - **Hostnames.** Browsers reach Keycloak at `localhost:8080`, containers at `keycloak:8080`. `KC_HOSTNAME` pins the issuer to the browser URL, and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` keeps token and JWKS endpoints on the internal host for server-to-server calls. The compose `api` therefore has `AUTH_ISSUER=http://localhost:8080/realms/safetyboard` and fetches its keys from `AUTH_JWKS_URL=http://keycloak:8080/realms/safetyboard/protocol/openid-connect/certs`.
+- **Web sign-in** ([ADR-0009](adr/0009-web-bff-session.md)). The browser never holds a token.
+  - `/api/auth/login` starts Authorization Code + PKCE at Keycloak.
+  - `/api/auth/callback` redeems the code server-side and seals the tokens into httpOnly `__Host-sb-session` cookies.
+  - `proxy.ts` refreshes the access token a minute before it expires.
+  - Browser code calls the API through the BFF at `http://localhost:3000/api/v1/*`, which adds the bearer token; Server Components call the API directly.
+  - Sign-out is a POST that ends the Keycloak session too.
+  - The web container reaches Keycloak at `keycloak:8080` (`OIDC_INTERNAL_URL`), like the API.
 - **API authentication** ([ADR-0005](adr/0005-api-authentication-and-authorization.md)). The API accepts only RS256 access tokens from that issuer whose `aud` includes `safetyboard-api`, checks `exp` and `nbf`, and rejects tokens without a valid `tenant_id`. The tenant of every request comes from that claim, and the `roles` claim decides access through the role matrix in `packages/shared/src/authorization.ts`.
 - **Database roles.** PostgreSQL has two application roles, created by `docker/postgres/init/`; migrations add the tables, grants and row-level security policies.
   - `safetyboard_owner` owns the schema and runs migrations and the seed.
@@ -107,7 +114,7 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
 - that the seeded tenants are the realm's two tenants, and every Keycloak user has a row with its `sub`, tenant and role;
 - that the app role sees no rows without a tenant, only its tenant's rows with one, and cannot disable row-level security;
 - that buckets exist, anonymous listing is refused, and the exports lifecycle rule is set;
-- Mailpit and web endpoints;
+- Mailpit and web endpoints (liveness, the sign-in page);
 - API liveness, and readiness with Redis and PostgreSQL up;
 - that an API error is an RFC 9457 problem document echoing the caller's `X-Request-Id`;
 - that the API serves its OpenAPI 3.0 document;
@@ -116,6 +123,14 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - every demo user signs in through Authorization Code + PKCE, and the API returns their `sub`, tenant and roles;
   - authenticated responses carry both the per-IP and the per-user rate-limit headers;
   - ID tokens, refresh tokens, the master realm's admin token and an access token edited to name the other tenant are rejected with `401 invalid_token`;
+- the web BFF, signing in as the first demo user like a browser would:
+  - a signed-out page goes to `/login` with its return path, and the BFF answers `401`;
+  - sign-in goes to Keycloak with PKCE (S256), `state`, `nonce` and the exact redirect URI, and the attempt is sealed in a short-lived httpOnly cookie;
+  - after the callback, the session cookies are httpOnly, Secure and `SameSite=Lax` with no token inside, and the only readable cookie is the CSRF token;
+  - the dashboard shows the user's name and figures, with no token anywhere in the page;
+  - the BFF reaches the API with the session (`GET /api/v1/me`);
+  - cross-site reads, and state changes without the CSRF token or from another origin, get `403`;
+  - sign-out refuses a wrong token, deletes the cookies and ends the Keycloak session, which returns to the app without a confirmation page;
 - the domain API, read-only so the demo data stays as seeded:
   - `GET /me` returns the seeded `users.id`;
   - `GET /incidents` lists exactly the caller's tenant's incidents;
@@ -132,9 +147,9 @@ database seed stores the same ids in `users.keycloak_sub`, so every demo login m
   - its URL is presigned for `http://localhost:9000` and downloads from the host with one line per incident;
   - the object is refused without the signature.
 
-## Running the API outside Docker
+## Running the API and web app outside Docker
 
-To iterate on the API with hot reload while the rest of the stack runs in Docker:
+To iterate on the API and the web app with hot reload while the rest of the stack runs in Docker:
 
 ```sh
 pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:3000
@@ -142,13 +157,14 @@ pnpm dev    # api http://localhost:4000 (pretty logs) + web http://localhost:300
 
 `pnpm dev` first runs `scripts/dev-setup.mjs`. That script:
 
-- creates `apps/api/.env` from `apps/api/.env.example` (demo-only values) if it is missing, or adds the variables the example gained since (existing values are kept);
+- creates `apps/api/.env` and `apps/web/.env.local` from their `.env.example` files (demo-only values) if they are missing, or adds the variables the examples gained since (existing values are kept);
 - starts the compose `postgres`, `redis`, `keycloak`, `storage` and `mailpit` services and creates the buckets (the API fetches Keycloak's signing keys from `http://localhost:8080` and stores files at `http://localhost:9000`; Keycloak's first start takes about a minute);
 - runs `pnpm db:migrate` and `pnpm db:seed`, which are both idempotent;
 - stops with a clear message if Docker is not running, or if the `api`/`web` containers already
   hold ports 4000/3000. Free them with `docker compose stop api web`.
   The API validates every variable at startup and exits with the list of invalid names (never their
-  values). The variables are documented in `apps/api/.env.example`.
+  values). The variables are documented in `apps/api/.env.example`, and the web app's in
+  `apps/web/.env.example` (checked on the first request; an invalid one is named in the error).
 
 Exports, KPIs and reminders need the worker. Once `pnpm dev` has compiled the API, start it in a
 second terminal; it restarts whenever the API's watcher recompiles:
@@ -277,4 +293,7 @@ the same Redis as the API:
 - **Every request gets `401` with "The access token is not valid for this API."** The API log line `Rejected an invalid access token` names the reason. `issuer` usually means `KEYCLOAK_HOST_PORT` changed, which changes the issuer, without updating `AUTH_ISSUER`.
 - **An export stays `queued`.** No worker is running. Start the `worker` container, or `pnpm dev:worker` next to `pnpm dev`.
 - **The worker exits with `SMTP_URL: ...`.** `apps/api/.env` predates the worker. Run `pnpm dev` once, which adds the missing variables, or copy them from `apps/api/.env.example`.
+- **Sign-in shows "Sign-in is temporarily unavailable".** The web app cannot reach Keycloak at `OIDC_ISSUER` (or `OIDC_INTERNAL_URL`). Start it with `docker compose up -d --wait keycloak`.
+- **Sign-in loops back to the sign-in page, or the browser drops the cookies.** The session cookies are `Secure` with the `__Host-` prefix. Browsers accept them on `http://localhost`, but not on another plain-HTTP host name, such as a LAN IP. Use `http://localhost:3000`, or serve the app over HTTPS.
+- **"Your sign-in took too long or was started in another tab".** Each sign-in attempt is valid for 10 minutes and only in the tab that started it last. Start again.
 - **Requests get `503` "Authentication is temporarily unavailable."** The API cannot fetch Keycloak's keys from `AUTH_JWKS_URL`. Start Keycloak with `docker compose up -d --wait keycloak`.

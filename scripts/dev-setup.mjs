@@ -1,15 +1,14 @@
-// Runs before `pnpm dev`: makes sure the API can start with hot reload. It creates
-// apps/api/.env from the demo-only example (or adds variables the example gained since), starts
-// the compose PostgreSQL, Redis, Keycloak, storage and Mailpit services (the API verifies tokens
-// against Keycloak's keys and stores files in the buckets; `pnpm dev:worker` sends mail through
-// Mailpit), then applies migrations and the demo seed.
+// Runs before `pnpm dev`: makes sure the API and the web BFF can start with hot reload. It
+// creates apps/api/.env and apps/web/.env.local from their demo-only examples (or adds variables
+// the examples gained since), starts the compose PostgreSQL, Redis, Keycloak, storage and Mailpit
+// services (the API verifies tokens against Keycloak's keys and stores files in the buckets; the
+// web app signs users in at Keycloak; `pnpm dev:worker` sends mail through Mailpit), then applies
+// migrations and the demo seed.
 import { execFileSync, execSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const envFile = path.join(root, 'apps/api/.env');
-const exampleFile = path.join(root, 'apps/api/.env.example');
 
 /** `KEY=value` lines of a dotenv file, in order. */
 function assignments(file) {
@@ -18,24 +17,31 @@ function assignments(file) {
     .filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line));
 }
 
-if (!existsSync(envFile)) {
-  copyFileSync(exampleFile, envFile);
-  console.log('dev-setup: created apps/api/.env from apps/api/.env.example (demo-only values).');
-} else {
+/** Creates `target` from `example`, or adds the variables `example` gained since. */
+function syncEnv(target, example) {
+  const [targetFile, exampleFile] = [path.join(root, target), path.join(root, example)];
+  if (!existsSync(targetFile)) {
+    copyFileSync(exampleFile, targetFile);
+    console.log(`dev-setup: created ${target} from ${example} (demo-only values).`);
+    return;
+  }
   // Keep every existing value; only add variables that are new in the example.
-  const present = new Set(assignments(envFile).map((line) => line.slice(0, line.indexOf('='))));
+  const present = new Set(assignments(targetFile).map((line) => line.slice(0, line.indexOf('='))));
   const missing = assignments(exampleFile).filter(
     (line) => !present.has(line.slice(0, line.indexOf('='))),
   );
   if (missing.length > 0) {
     appendFileSync(
-      envFile,
-      `\n# Added by dev-setup from .env.example (demo-only values).\n${missing.join('\n')}\n`,
+      targetFile,
+      `\n# Added by dev-setup from ${example} (demo-only values).\n${missing.join('\n')}\n`,
     );
     const names = missing.map((line) => line.slice(0, line.indexOf('=')));
-    console.log(`dev-setup: added ${names.join(', ')} to apps/api/.env.`);
+    console.log(`dev-setup: added ${names.join(', ')} to ${target}.`);
   }
 }
+
+syncEnv('apps/api/.env', 'apps/api/.env.example');
+syncEnv('apps/web/.env.local', 'apps/web/.env.example');
 
 function compose(...args) {
   return execFileSync('docker', ['compose', ...args], {
@@ -83,5 +89,5 @@ for (const command of ['pnpm db:migrate', 'pnpm db:seed']) {
   execSync(command, { cwd: root, stdio: 'inherit' });
 }
 console.log(
-  'dev-setup: PostgreSQL and Redis are up; starting api (http://localhost:4000) and web (http://localhost:3000).',
+  'dev-setup: the services are up; starting api (http://localhost:4000) and web (http://localhost:3000).',
 );

@@ -1,16 +1,92 @@
 @import 'tailwindcss';
+@import './tokens.css';
 
-/* The full design-token system (light/dark themes, spacing, radius, type scale) arrives in M8. */
-:root {
-  color-scheme: light dark;
+/*
+ * Tailwind's theme is the token set and nothing else: the default palette is removed, so a
+ * class like `bg-slate-100` does not exist and every color comes from tokens.css.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-canvas: var(--sb-color-canvas);
+  --color-surface: var(--sb-color-surface);
+  --color-sunken: var(--sb-color-sunken);
+  --color-border: var(--sb-color-border);
+  --color-border-strong: var(--sb-color-border-strong);
+  --color-text: var(--sb-color-text);
+  --color-text-muted: var(--sb-color-text-muted);
+  --color-accent: var(--sb-color-accent);
+  --color-accent-hover: var(--sb-color-accent-hover);
+  --color-on-accent: var(--sb-color-on-accent);
+  --color-accent-soft: var(--sb-color-accent-soft);
+  --color-accent-text: var(--sb-color-accent-text);
+  --color-focus: var(--sb-color-focus);
+  --color-danger: var(--sb-color-danger);
+  --color-danger-soft: var(--sb-color-danger-soft);
+  --color-warning: var(--sb-color-warning);
+  --color-warning-soft: var(--sb-color-warning-soft);
+  --color-success: var(--sb-color-success);
+  --color-success-soft: var(--sb-color-success-soft);
+  --color-info: var(--sb-color-info);
+  --color-info-soft: var(--sb-color-info-soft);
+
+  --font-sans: var(--sb-font-sans);
+  --font-mono: var(--sb-font-mono);
+  --text-xs: var(--sb-text-xs);
+  --text-xs--line-height: var(--sb-text-xs-leading);
+  --text-sm: var(--sb-text-sm);
+  --text-sm--line-height: var(--sb-text-sm-leading);
+  --text-base: var(--sb-text-base);
+  --text-base--line-height: var(--sb-text-base-leading);
+  --text-lg: var(--sb-text-lg);
+  --text-lg--line-height: var(--sb-text-lg-leading);
+  --text-xl: var(--sb-text-xl);
+  --text-xl--line-height: var(--sb-text-xl-leading);
+  --text-2xl: var(--sb-text-2xl);
+  --text-2xl--line-height: var(--sb-text-2xl-leading);
+  --text-3xl: var(--sb-text-3xl);
+  --text-3xl--line-height: var(--sb-text-3xl-leading);
+
+  --spacing: var(--sb-space);
+  --radius-sm: var(--sb-radius-sm);
+  --radius-md: var(--sb-radius-md);
+  --radius-lg: var(--sb-radius-lg);
+  --shadow-sm: var(--sb-shadow-sm);
+  --shadow-md: var(--sb-shadow-md);
+  --ease-out: var(--sb-ease-out);
 }
 
-body {
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+@layer base {
+  html {
+    background-color: var(--sb-color-canvas);
+    color: var(--sb-color-text);
+    font-family: var(--sb-font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* One visible focus style for every interactive element, keyboard users first. */
+  :focus-visible {
+    outline: 2px solid var(--sb-color-focus);
+    outline-offset: 2px;
+    border-radius: var(--sb-radius-sm);
+  }
+
+  ::selection {
+    background-color: var(--sb-color-accent-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

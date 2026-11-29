@@ -19,7 +19,8 @@
     ".next/dev/types/**/*.ts",
     "next.config.ts",
     "vitest.config.ts",
-    "vitest.setup.ts"
+    "vitest.setup.ts",
+    "vitest.server-only.ts"
   ],
   "exclude": ["node_modules"]
 }

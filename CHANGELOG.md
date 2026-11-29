@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Web foundation and BFF authentication (M8, ADR-0009):
+  - Sign-in through the Next.js BFF, with Authorization Code + PKCE (S256), `state` and `nonce`, using openid-client 6. The code is redeemed server-side, and the tokens never reach the browser: they live in an iron-session sealed cookie (`__Host-sb-session`, httpOnly, Secure, `SameSite=Lax`, split in two chunks).
+  - The sign-in attempt is sealed in a separate 10-minute cookie and spent at the callback. Return paths are limited to this site.
+  - Server-side refresh in `proxy.ts` one minute before the access token expires. Concurrent requests share one refresh, because Keycloak rotates refresh tokens and accepts each one once. A refused refresh signs the user out; an unreachable Keycloak keeps a still-valid token.
+  - RP-initiated sign-out (`POST /api/auth/logout`): the cookies are deleted, and Keycloak's session ends with `id_token_hint`, then returns to the app.
+  - CSRF: `Sec-Fetch-Site`/`Origin` checks on every state change, plus a signed double-submit token (sealed in the session, mirrored in the readable `__Host-sb-csrf` cookie). Cross-site reads through the BFF are refused too.
+  - The BFF proxy at `/api/v1/*`: browser code calls the API's own paths on the web origin, with the typed client from `@safetyboard/shared`. The handler adds the bearer token, allowlists headers both ways, and streams responses (server-sent events included). Server Components call the API directly with the session's token.
+  - Design tokens in CSS variables: color, typography, spacing, radius, elevation and motion, light and dark from one `light-dark()` declaration. Tailwind's default palette is removed, so only token colors exist, and a test checks WCAG AA contrast in both themes.
+  - Base components (`Button`, `ButtonLink`, `Card`, `Badge`, `Alert`, `Skeleton`, `Avatar`), the app shell (skip link, header, main navigation with `aria-current`, user menu with sign-out), the sign-in page, and a dashboard with today's KPIs from the API.
+  - `GET /api/health` for the web container's healthcheck.
+  - Tests:
+    - unit tests for session sealing, sign-in transactions, CSRF helpers, return paths, refresh coordination and the BFF header rules;
+    - route-handler and proxy tests with Keycloak mocked;
+    - component tests.
+  - `pnpm stack:verify` signs in through the BFF like a browser. It checks every cookie flag, that no token appears in the page, and the CSRF refusals, then signs out through Keycloak.
 - Background jobs and live events (M7, ADR-0008):
   - A worker entrypoint (`node dist/worker.js`, `pnpm dev:worker`) and a compose `worker` container from the API image, with a loopback-only health endpoint and a graceful shutdown that lets running jobs finish.
   - BullMQ queues with fixed nightly schedules (`KPI_CRON`, `REMINDERS_CRON`, `MAINTENANCE_CRON`, in `JOBS_TIMEZONE`):
@@ -128,6 +143,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The web container needs the BFF settings (`APP_ORIGIN`, `API_INTERNAL_URL`, `OIDC_*`, `SESSION_SECRET`; compose sets demo-only values), and its healthcheck uses `/api/health`. `pnpm dev` creates `apps/web/.env.local` from `apps/web/.env.example`.
 - CSV exports are asynchronous: `POST /exports/incidents` answers `202` with an export id, and `GET /exports/{id}` reports its progress and, once it is complete, a presigned URL. Exports over 10,000 rows stop at 10,000 with `truncated: true` instead of failing with `422`. Exports need the worker running.
 - `pnpm dev` also starts Mailpit, whose SMTP port is now published on `127.0.0.1:1025` for `pnpm dev:worker`. The worker's variables (`SMTP_URL` and the schedules) are added to `apps/api/.env`; the API ignores them.
 - The Keycloak demo users have fixed ids in the realm export, so tokens' `sub` matches the seeded `users.keycloak_sub`. Run `docker compose down -v` once to re-import the realm.

@@ -25,6 +25,8 @@ blob-report/
 !.env.example
 
 # Local tooling
+# Rewritten by `next dev` on every start; not project documentation.
+apps/web/AGENTS.md
 *.log
 *.pem
 .DS_Store

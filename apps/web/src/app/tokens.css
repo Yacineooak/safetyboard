@@ -1,0 +1,88 @@
+/*
+ * SafetyBoard design tokens: the one source of color, type, spacing, radius, elevation and
+ * motion. globals.css maps them into Tailwind's theme, and components use only those names,
+ * never raw values. Calm warm neutrals and one strong accent (signal orange).
+ *
+ * Each color is declared once for both themes with light-dark(): the page follows the
+ * system's color scheme, and `data-theme="light|dark"` on <html> overrides it.
+ * Text pairs meet WCAG AA (4.5:1), and borders and focus rings 3:1, in both themes;
+ * tokens.test.ts checks every pair.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --sb-color-canvas: light-dark(#f6f5f2, #121110);
+  --sb-color-surface: light-dark(#ffffff, #1c1a18);
+  --sb-color-sunken: light-dark(#efede8, #26231f);
+  --sb-color-border: light-dark(#e0ddd6, #34302b);
+  /* Boundaries that must be seen: inputs, focus-less controls (3:1). */
+  --sb-color-border-strong: light-dark(#857f75, #77706a);
+
+  /* Text */
+  --sb-color-text: light-dark(#1d1b18, #f3f1ec);
+  --sb-color-text-muted: light-dark(#5f5a52, #b3ada3);
+
+  /* The accent: primary actions, focus, the active page */
+  --sb-color-accent: light-dark(#c2410c, #fb8c50);
+  --sb-color-accent-hover: light-dark(#9a3412, #fdab7d);
+  --sb-color-on-accent: light-dark(#ffffff, #1d1b18);
+  --sb-color-accent-soft: light-dark(#fdeee4, #3a2216);
+  --sb-color-accent-text: light-dark(#9a3412, #fdab7d);
+  --sb-color-focus: var(--sb-color-accent);
+
+  /* Status: each tone works as text on its soft background and on surfaces */
+  --sb-color-danger: light-dark(#b42318, #f9806e);
+  --sb-color-danger-soft: light-dark(#fdecea, #3b1814);
+  --sb-color-warning: light-dark(#93510a, #f6b54a);
+  --sb-color-warning-soft: light-dark(#fdf3e1, #3a2a10);
+  --sb-color-success: light-dark(#067647, #4cc38a);
+  --sb-color-success-soft: light-dark(#e6f6ee, #10301f);
+  --sb-color-info: light-dark(#1f5bbf, #8ab4ff);
+  --sb-color-info-soft: light-dark(#e8effb, #172a4a);
+
+  /* Typography: system fonts, nothing to download */
+  --sb-font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --sb-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --sb-text-xs: 0.75rem;
+  --sb-text-xs-leading: 1rem;
+  --sb-text-sm: 0.875rem;
+  --sb-text-sm-leading: 1.25rem;
+  --sb-text-base: 1rem;
+  --sb-text-base-leading: 1.5rem;
+  --sb-text-lg: 1.125rem;
+  --sb-text-lg-leading: 1.75rem;
+  --sb-text-xl: 1.375rem;
+  --sb-text-xl-leading: 1.875rem;
+  --sb-text-2xl: 1.75rem;
+  --sb-text-2xl-leading: 2.25rem;
+  --sb-text-3xl: 2.25rem;
+  --sb-text-3xl-leading: 2.625rem;
+
+  /* Spacing: a 4 px grid (Tailwind's p-4 is 4 units, 16 px) */
+  --sb-space: 0.25rem;
+
+  /* Radius */
+  --sb-radius-sm: 0.375rem;
+  --sb-radius-md: 0.5rem;
+  --sb-radius-lg: 0.75rem;
+
+  /* Elevation */
+  --sb-shadow-color: light-dark(rgb(29 27 24 / 0.08), rgb(0 0 0 / 0.4));
+  --sb-shadow-sm: 0 1px 2px var(--sb-shadow-color);
+  --sb-shadow-md: 0 4px 12px var(--sb-shadow-color), 0 1px 3px var(--sb-shadow-color);
+
+  /* Motion: always disabled under prefers-reduced-motion (globals.css) */
+  --sb-duration-fast: 120ms;
+  --sb-duration-base: 200ms;
+  --sb-ease-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
