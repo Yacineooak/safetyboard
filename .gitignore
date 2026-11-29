@@ -38,3 +38,6 @@ Thumbs.db
 # Lighthouse CI runs (pnpm lighthouse)
 .lighthouseci/
 lighthouse-results/
+
+# Demo GIF frames (e2e/media): intermediate; the GIF itself lives in docs/media
+e2e/media/frames/

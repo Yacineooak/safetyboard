@@ -6,8 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-29
+
+The first release: every milestone of the specification (M0–M13). The entries below list what each milestone added and changed.
+
 ### Added
 
+- Documentation and release (M13):
+  - **`ARCHITECTURE.md`:** Mermaid diagrams of the system context, the containers, the sign-in sequence, a request through to row-level security, live events, and the data model.
+  - **ADRs:**
+    - 0012: tokens on the server (a BFF), not in the browser;
+    - 0013: TypeORM over Prisma;
+    - 0014: server-sent events over WebSockets;
+    - 0015: Keycloak as the identity provider;
+    - ADR-0008 now records the alternatives to BullMQ.
+  - **README:** rewritten, with screenshots and a demo GIF. They are captured from a freshly seeded stack by `e2e/media` (`npx playwright test --config media/playwright.config.ts`, then `python media/make_gif.py`). `python media/make_social_preview.py` builds the repository's social preview image.
+  - **`SECURITY.md`:** how to report a vulnerability, and the scan results at the release.
 - Infrastructure as code and CI completion (M12):
   - **Terraform:** a validate-only reference deployment for AWS in `infra/terraform`, which deploys nothing ([docs/infrastructure.md](docs/infrastructure.md)):
     - modules for the network, database (RDS PostgreSQL, encrypted, private, Multi-AZ), cache (Valkey with TLS), storage (private, encrypted S3), registry (ECR, immutable, scanned), cluster, ALB (TLS 1.2/1.3, WAF) and the ECS Fargate services;
@@ -186,6 +200,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The live feed falls back to polling when the browser gives up on the event stream: the page refreshes every 30 seconds and tries a new stream every minute, as the specification asks. Before, it only showed "offline".
 - The runtime images no longer contain npm, npx, corepack or yarn, which only ran at build time. The npm bundled with the Node.js base image carried six high-severity advisories.
 - Under reduced motion, pages and new live-feed items appear without fading in. Motion's `reducedMotion="user"` only removed the movement. The axe suite now runs with reduced motion, so it never scans an element halfway through a fade.
 - `.dockerignore` leaves out `infra/` and test output; Terraform's provider cache broke image builds.
@@ -210,3 +225,6 @@ All notable changes to this project are documented here. The format follows
 - `RATE_LIMIT_MAX_REQUESTS` is now `RATE_LIMIT_IP_MAX_REQUESTS`. The per-IP limit is one budget across all routes, as documented; the library default had counted each route separately.
 - `AUTH_ISSUER` is a new required API variable (`pnpm dev` adds it to `apps/api/.env`).
 - The tenancy HTTP tests authenticate with signed access tokens instead of a test-only tenant header.
+
+[Unreleased]: https://github.com/Yacineooak/safetyboard/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Yacineooak/safetyboard/releases/tag/v1.0.0

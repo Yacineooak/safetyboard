@@ -15,6 +15,12 @@ const EVENT_TYPES: readonly LiveEventType[] = [
 /** How long to wait for a burst of events to settle before re-rendering the page. */
 export const REFRESH_DEBOUNCE_MS = 400;
 
+/** While no stream is open, the page refreshes itself this often instead. */
+export const POLL_INTERVAL_MS = 30_000;
+
+/** How long to wait before opening a new stream once the browser has given up on one. */
+export const RECONNECT_DELAY_MS = 60_000;
+
 /** Parses an event's JSON data; anything unreadable becomes an empty object. */
 export function eventData(raw: string): Record<string, unknown> {
   try {
@@ -33,6 +39,10 @@ export function eventData(raw: string): Record<string, unknown> {
  * shows: the server-rendered view (router.refresh) and the client caches. The browser's
  * EventSource reconnects by itself with Last-Event-ID; when the stream ends at token expiry
  * (`reauthenticate`), the reconnect goes through the proxy, which refreshes the token.
+ *
+ * When the browser gives up instead (an error response rather than a dropped connection), the
+ * page falls back to polling: it refreshes every POLL_INTERVAL_MS and tries a new stream every
+ * RECONNECT_DELAY_MS, until one opens.
  */
 export function LiveEvents() {
   const router = useRouter();
@@ -40,41 +50,64 @@ export function LiveEvents() {
   const { add, setStatus } = useLive.getState();
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    let source: EventSource | undefined;
+
+    const refreshNow = () => {
+      router.refresh();
+      void queryClient.invalidateQueries({ queryKey: ['actions'] });
+    };
     const refresh = (delay = REFRESH_DEBOUNCE_MS) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        router.refresh();
-        void queryClient.invalidateQueries({ queryKey: ['actions'] });
-      }, delay);
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(refreshNow, delay);
+    };
+    const stopPolling = () => {
+      clearInterval(pollTimer);
+      pollTimer = undefined;
     };
 
-    const source = new EventSource('/api/v1/events');
-    source.onopen = () => {
-      setStatus('live');
-    };
-    source.onerror = () => {
-      setStatus(source.readyState === EventSource.CLOSED ? 'offline' : 'reconnecting');
-    };
-    for (const type of EVENT_TYPES) {
-      source.addEventListener(type, (event) => {
-        add({
-          id: event.lastEventId,
-          type,
-          receivedAt: Date.now(),
-          data: eventData(event.data as string),
+    const connect = () => {
+      const stream = new EventSource('/api/v1/events');
+      source = stream;
+      stream.onopen = () => {
+        setStatus('live');
+        stopPolling();
+      };
+      stream.onerror = () => {
+        if (stream.readyState !== EventSource.CLOSED) {
+          setStatus('reconnecting');
+          return;
+        }
+        setStatus('offline');
+        pollTimer ??= setInterval(refreshNow, POLL_INTERVAL_MS);
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+      };
+      for (const type of EVENT_TYPES) {
+        stream.addEventListener(type, (event) => {
+          add({
+            id: event.lastEventId,
+            type,
+            receivedAt: Date.now(),
+            data: eventData(event.data as string),
+          });
+          refresh();
         });
-        refresh();
+      }
+      // Events were trimmed while this tab was away: refetch everything now.
+      stream.addEventListener('resync', () => {
+        refresh(0);
       });
-    }
-    // Events were trimmed while this tab was away: refetch everything now.
-    source.addEventListener('resync', () => {
-      refresh(0);
-    });
+    };
+    connect();
 
     return () => {
-      clearTimeout(timer);
-      source.close();
+      clearTimeout(refreshTimer);
+      clearTimeout(reconnectTimer);
+      stopPolling();
+      source?.close();
     };
   }, [add, queryClient, router, setStatus]);
 

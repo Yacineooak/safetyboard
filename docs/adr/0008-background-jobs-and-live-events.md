@@ -76,6 +76,13 @@ Nothing in a job or an event may cross tenants. Row-level security is forced on 
 - **The browser cannot send headers with `EventSource`.** The web BFF (M8) proxies the stream with the session's token.
 - **One subscription per API process** is enough at this scale. Sharding by tenant (`SSUBSCRIBE`) is the path if it ever is not.
 
+## Alternatives considered
+
+- **pg-boss or another PostgreSQL-backed queue:** enqueueing could share the request's transaction, which BullMQ cannot. But every job's bookkeeping would then run under row-level security, or as a role that bypasses it. Polling and locking load would land on the database the API depends on, and Redis is needed anyway for rate limits and live events.
+- **A managed queue (SQS, Cloud Tasks):** no queue to operate, but the stack would no longer run from `docker compose up` offline, and schedules, dead letters and progress would each need their own service.
+- **A workflow engine (Temporal):** durable, multi-step workflows. The jobs here are single steps (aggregate, remind, export), so it would mean a large service for little.
+- **Timers inside the API process:** no retries, no dead letters, no way to run them apart from the request load, and every API instance would fire them.
+
 ## Verification
 
 - **Unit tests:** job payload schemas, job options and ids, worker configuration, the KPI range, SSE formatting and stream-id ordering, and the after-commit hooks (order, rollback, failing commit, failing callback).

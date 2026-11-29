@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLive } from '@/stores/live-store';
 import { resetHarness, router } from '@/test/client-harness';
 
-import { eventData, LiveEvents, REFRESH_DEBOUNCE_MS } from './live-events';
+import {
+  eventData,
+  LiveEvents,
+  POLL_INTERVAL_MS,
+  RECONNECT_DELAY_MS,
+  REFRESH_DEBOUNCE_MS,
+} from './live-events';
 
 vi.mock('next/navigation', async () => (await import('@/test/client-harness')).navigationModule);
 
@@ -108,6 +114,61 @@ describe('LiveEvents', () => {
       source.onerror?.();
     });
     expect(useLive.getState().status).toBe('offline');
+  });
+
+  it('falls back to polling while no stream is open, and stops once a new one opens', () => {
+    const { source } = mount();
+    act(() => {
+      source.readyState = FakeEventSource.CLOSED;
+      source.onerror?.();
+    });
+    expect(useLive.getState().status).toBe('offline');
+
+    // Polling: the page refreshes on a schedule while the stream is down.
+    act(() => {
+      vi.advanceTimersByTime(POLL_INTERVAL_MS);
+    });
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    // A fresh stream is tried later; once it opens, polling stops.
+    act(() => {
+      vi.advanceTimersByTime(RECONNECT_DELAY_MS - POLL_INTERVAL_MS);
+    });
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    const next = FakeEventSource.instances[1];
+    expect(next?.url).toBe('/api/v1/events');
+    act(() => {
+      next?.onopen?.();
+    });
+    expect(useLive.getState().status).toBe('live');
+    act(() => {
+      vi.advanceTimersByTime(POLL_INTERVAL_MS * 3);
+    });
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps polling and retrying while new streams fail too', () => {
+    const { view, source } = mount();
+    act(() => {
+      source.readyState = FakeEventSource.CLOSED;
+      source.onerror?.();
+      vi.advanceTimersByTime(RECONNECT_DELAY_MS);
+    });
+    const next = FakeEventSource.instances[1];
+    act(() => {
+      if (next !== undefined) next.readyState = FakeEventSource.CLOSED;
+      next?.onerror?.();
+      vi.advanceTimersByTime(RECONNECT_DELAY_MS);
+    });
+    expect(FakeEventSource.instances).toHaveLength(3);
+    expect(router.refresh).toHaveBeenCalledTimes(4);
+    // Unmounting stops everything: the latest stream is closed, no more refreshes.
+    view.unmount();
+    expect(FakeEventSource.instances[2]?.closed).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(RECONNECT_DELAY_MS * 2);
+    });
+    expect(router.refresh).toHaveBeenCalledTimes(4);
   });
 
   it('closes the stream when the page unmounts', () => {

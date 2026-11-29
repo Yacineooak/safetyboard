@@ -342,6 +342,22 @@ pnpm --filter @safetyboard/e2e exec playwright show-report         # after a fai
 - **Test data:** every test signs in in its own browser context and creates its own synthetic data, with unique titles. Runs add incidents to the local demo tenants; `docker compose down -v` resets them.
 - **Failures:** traces, videos and screenshots are kept for failed tests in `e2e/test-results`; CI uploads them as artifacts (`e2e.yml`).
 
+## README screenshots and the demo GIF
+
+`e2e/media` captures them from a freshly seeded stack, so they show the demo data and nothing that tests added. A separate compose project keeps your local stack's data:
+
+```sh
+docker compose stop                                   # frees the ports; keeps your data
+docker compose -p safetyboard-media up -d --wait      # fresh volumes, demo seed
+cd e2e
+npx playwright test --config media/playwright.config.ts   # docs/media/*.png + GIF frames
+python media/make_gif.py                              # docs/media/demo.gif (needs Pillow)
+python media/make_social_preview.py                   # docs/media/social-preview.png (GitHub settings)
+cd ..
+docker compose -p safetyboard-media down -v
+docker compose start
+```
+
 ## Troubleshooting
 
 - **Docker isn't running.** `failed to connect to the docker API`: start Docker Desktop and wait until the engine is running.

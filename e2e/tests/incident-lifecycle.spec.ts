@@ -17,6 +17,9 @@ test('an incident goes from report to closure, then an admin reopens it', async 
   page,
   browser,
 }) => {
+  // Three people sign in through Keycloak, and one step waits for a live update: about 20 s on
+  // an idle machine, and past the default 60 s once on a loaded one.
+  test.slow();
   const title = unique('Forklift clipped a racking leg');
 
   // The reporter reports it, and may still edit it while it is new.
