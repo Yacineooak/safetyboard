@@ -4,7 +4,7 @@ import {
   SEVERITIES,
   type Severity,
 } from '@safetyboard/shared';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 /**
  * The incidents list's view lives in the URL (`/incidents?status=open&severity=high`), so it

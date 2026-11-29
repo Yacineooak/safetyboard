@@ -51,6 +51,8 @@ export async function startDomainApp(
     readonly storage?: boolean;
     readonly redis?: boolean;
     readonly env?: Readonly<Record<string, string>>;
+    /** Receives every log line; the app must then be the first one its test file creates. */
+    readonly logs?: Record<string, unknown>[];
   } = {},
 ): Promise<DomainFixture> {
   const [db, storage, redis] = await Promise.all([
@@ -94,6 +96,7 @@ export async function startDomainApp(
   const app = await createTestApp({
     database: 'real',
     env,
+    ...(options.logs === undefined ? {} : { logs: options.logs }),
     // Without a real Redis, live events are accepted and dropped.
     ...(redis === undefined
       ? {

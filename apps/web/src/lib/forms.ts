@@ -1,5 +1,5 @@
 import { severitySchema } from '@safetyboard/shared';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 import { localDateTimeToIso } from './format';
 

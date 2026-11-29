@@ -1,5 +1,5 @@
 import { isRole, roleSchema } from '@safetyboard/shared';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 /**
  * What the sealed session cookie holds. The tokens stay on the server: the cookie is

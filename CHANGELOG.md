@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Security hardening (M11, ADR-0011):
+  - **CSP:** a strict Content-Security-Policy on every page, with a fresh nonce per response and `'strict-dynamic'`, and no `unsafe-inline` or `unsafe-eval` for scripts. Next.js's scripts and the theme script carry the nonce. Every page is now rendered per request.
+  - **Headers:** on every web response, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, cross-origin policies and a `Permissions-Policy`; HSTS when served over HTTPS. BFF routes and static assets get a policy that allows nothing.
+  - **API headers:** the API sets its own security headers, errors included: a deny-all CSP, `no-referrer` and `Cache-Control: no-store`.
+  - **CORS:** a CORS allowlist (`CORS_ALLOWED_ORIGINS`), empty by default, exact origins only.
+  - **Upload limit:** a per-user upload rate limit (`RATE_LIMIT_UPLOAD_MAX_REQUESTS`, 20 a minute), on top of the existing export limit.
+  - **Log redaction:** logged errors keep an allowlist of fields. Every log message and stack is redacted of tokens, credentials, secret query parameters and email addresses, in the API, the worker and the BFF (`redactLogText` in `@safetyboard/shared`).
+  - **Tests:** an E2E `security` suite (no CSP violation on any page, injected markup that cannot run, no framing, headers everywhere, cookie flags), and an integration test that a real session leaves no titles, file names, emails, tokens or signed URLs in the logs.
+  - **Docs:** `docs/asvs-checklist.md` (ASVS 5.0, all 253 Level 1 and 2 requirements, with status and links) and `docs/threat-model.md` (STRIDE, trust boundaries, abuse cases).
 - End-to-end and accessibility tests (M10):
   - Playwright suites in `e2e/` (`pnpm test:e2e`) against the full compose stack, with every test signing in through Keycloak:
     - sign-in per role, with what each role is offered, no token readable by scripts, the return path, and sign-out at Keycloak;
@@ -162,6 +171,9 @@ All notable changes to this project are documented here. The format follows
 - ADR-0001 (toolchain) and ADR-0002 (S3-compatible storage).
 
 ### Changed
+
+- Logged errors no longer carry every property of the error, such as a failed query's text and parameters, a driver's detail with the conflicting values, or an SMTP envelope. pino-http had passed them through its standard serializer.
+- Zod runs jitless in browsers, which the CSP needs: the shared package sets it before building its schemas, and the web app imports `z` from `@/lib/zod` (ESLint enforces it).
 
 - The BFF forwards each browser's address (`X-Forwarded-For`) to the API, and the compose API trusts its private network (`TRUST_PROXY=uniquelocal`). Before, every user shared the BFF's one per-IP rate-limit budget.
 - The compose API allows 3000 requests a minute per IP and 600 per user (`RATE_LIMIT_*` overrides them). On one machine every browser and every end-to-end worker comes from the same address, and the suite exhausted the defaults (300 and 120), which are unchanged.

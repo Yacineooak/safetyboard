@@ -25,6 +25,31 @@ const postgresUrl = z.url({
   error: 'Must be a postgres:// or postgresql:// URL',
 });
 
+/** An origin exactly as browsers send it: scheme, host and optional port; no path, no `*`. */
+function isOrigin(value: string): boolean {
+  // URL parsing accepts `*` in a host name; a wildcard is never an exact origin.
+  if (value.includes('*')) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+const originList = z
+  .string()
+  .transform((raw) =>
+    raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0),
+  )
+  .refine((origins) => origins.every(isOrigin), {
+    error:
+      'Must be a comma-separated list of origins such as https://app.example.com (no path, no *)',
+  });
+
 const httpUrl = (description: string) =>
   z.url({ protocol: /^https?$/, error: `Must be an http:// or https:// URL (${description})` });
 
@@ -46,6 +71,9 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
   RATE_LIMIT_IP_MAX_REQUESTS: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_USER_MAX_REQUESTS: z.coerce.number().int().positive().default(120),
+  // Browser origins allowed to call the API directly (CORS). None by default: the web app is a
+  // BFF and calls the API from its server, so no browser needs to.
+  CORS_ALLOWED_ORIGINS: originList.default([]),
   // Compared exactly with the token's `iss`: no trailing slash for a Keycloak realm.
   AUTH_ISSUER: httpUrl('the realm issuer'),
   AUTH_AUDIENCE: z.string().min(1).default('safetyboard-api'),
@@ -54,6 +82,7 @@ const envSchema = z.object({
   AUTH_JWKS_URL: httpUrl('the JWKS endpoint').optional(),
   AUTH_CLOCK_TOLERANCE_SECONDS: z.coerce.number().int().min(0).max(60).default(5),
   RATE_LIMIT_EXPORT_MAX_REQUESTS: z.coerce.number().int().positive().default(5),
+  RATE_LIMIT_UPLOAD_MAX_REQUESTS: z.coerce.number().int().positive().default(20),
   // S3-compatible object storage (RustFS locally, ADR-0002), reached by the API at S3_ENDPOINT.
   S3_ENDPOINT: httpUrl('the S3 API'),
   // The address browsers use for presigned URLs, when it differs (http://localhost:9000 while
@@ -82,7 +111,12 @@ export interface AppConfig {
     readonly statementTimeoutMs: number;
   };
   readonly redis: { readonly url: string };
-  readonly http: { readonly trustProxy: TrustProxy; readonly bodyLimit: string };
+  readonly http: {
+    readonly trustProxy: TrustProxy;
+    readonly bodyLimit: string;
+    /** Exact origins allowed by CORS; empty means no cross-origin browser access. */
+    readonly corsAllowedOrigins: readonly string[];
+  };
   readonly rateLimit: {
     readonly windowSeconds: number;
     /** Per client IP, for every request including unauthenticated ones. */
@@ -91,6 +125,8 @@ export interface AppConfig {
     readonly userMaxRequests: number;
     /** Per user, on export routes only, on top of the other two. */
     readonly exportMaxRequests: number;
+    /** Per user, on upload routes only, on top of the IP and user limits. */
+    readonly uploadMaxRequests: number;
   };
   readonly storage: {
     readonly endpoint: string;
@@ -149,12 +185,17 @@ export function parseEnv(env: Env): AppConfig {
       statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
     },
     redis: { url: e.REDIS_URL },
-    http: { trustProxy: e.TRUST_PROXY, bodyLimit: e.BODY_LIMIT },
+    http: {
+      trustProxy: e.TRUST_PROXY,
+      bodyLimit: e.BODY_LIMIT,
+      corsAllowedOrigins: e.CORS_ALLOWED_ORIGINS,
+    },
     rateLimit: {
       windowSeconds: e.RATE_LIMIT_WINDOW_SECONDS,
       ipMaxRequests: e.RATE_LIMIT_IP_MAX_REQUESTS,
       userMaxRequests: e.RATE_LIMIT_USER_MAX_REQUESTS,
       exportMaxRequests: e.RATE_LIMIT_EXPORT_MAX_REQUESTS,
+      uploadMaxRequests: e.RATE_LIMIT_UPLOAD_MAX_REQUESTS,
     },
     storage: {
       endpoint: e.S3_ENDPOINT,

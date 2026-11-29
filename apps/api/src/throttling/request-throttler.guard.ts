@@ -15,18 +15,36 @@ export const USER_THROTTLER = 'user';
 /** Counts requests to export routes against their user, on top of the other two limits. */
 export const EXPORT_THROTTLER = 'export';
 
-const EXPORT_RATE_LIMITED = 'safetyboard:export-rate-limited';
+/** Counts requests to upload routes against their user, on top of the IP and user limits. */
+export const UPLOAD_THROTTLER = 'upload';
+
+/** The stricter per-route limits, each with its own small budget per user. */
+export type RouteThrottler = typeof EXPORT_THROTTLER | typeof UPLOAD_THROTTLER;
+
+const ROUTE_THROTTLER = 'safetyboard:route-throttler';
 
 /** Puts a route under the stricter per-user export limit (RATE_LIMIT_EXPORT_MAX_REQUESTS). */
-export const ExportRateLimit = () => SetMetadata(EXPORT_RATE_LIMITED, true);
+export const ExportRateLimit = () => SetMetadata(ROUTE_THROTTLER, EXPORT_THROTTLER);
 
-export function isExportRoute(context: ExecutionContext): boolean {
-  return Reflect.getMetadata(EXPORT_RATE_LIMITED, context.getHandler()) === true;
+/**
+ * Puts a route under the stricter per-user upload limit (RATE_LIMIT_UPLOAD_MAX_REQUESTS). The
+ * guard runs before the body is read, so a refused upload costs no parsing and no storage.
+ */
+export const UploadRateLimit = () => SetMetadata(ROUTE_THROTTLER, UPLOAD_THROTTLER);
+
+/** Whether the handler being run is under the `name` limit. */
+export function isLimitedRoute(context: ExecutionContext, name: RouteThrottler): boolean {
+  return Reflect.getMetadata(ROUTE_THROTTLER, context.getHandler()) === name;
 }
 
 /** Exempts a route or controller from every limit (health probes). */
 export const SkipAllThrottlers = () =>
-  SkipThrottle({ [IP_THROTTLER]: true, [USER_THROTTLER]: true, [EXPORT_THROTTLER]: true });
+  SkipThrottle({
+    [IP_THROTTLER]: true,
+    [USER_THROTTLER]: true,
+    [EXPORT_THROTTLER]: true,
+    [UPLOAD_THROTTLER]: true,
+  });
 
 /** The per-user tracker: the same Keycloak user id in two tenants gets two budgets. */
 export function userTrackerOf(request: object): string | undefined {

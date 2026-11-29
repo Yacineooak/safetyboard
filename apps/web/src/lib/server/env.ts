@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 const httpUrl = (description: string) =>
   z.url({ protocol: /^https?$/, error: `Must be an http:// or https:// URL (${description})` });

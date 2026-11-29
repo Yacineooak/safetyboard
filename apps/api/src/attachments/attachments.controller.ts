@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { RequireCapability } from '../auth/access-policy.js';
 import { ApiProblemResponses } from '../openapi/api-problem-responses.decorator.js';
 import { OutsideTenantTransaction } from '../tenancy/request-transactions.js';
+import { UploadRateLimit } from '../throttling/request-throttler.guard.js';
 import {
   attachmentListSchema,
   attachmentSchema,
@@ -53,6 +54,7 @@ export class AttachmentsController {
 
   @Post('incidents/:incidentId/attachments')
   @RequireCapability('incident:edit')
+  @UploadRateLimit()
   @OutsideTenantTransaction()
   @UseInterceptors(FileInterceptor('file', UPLOAD_LIMITS))
   @ApiOperation({

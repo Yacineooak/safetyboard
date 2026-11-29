@@ -1,5 +1,5 @@
 import { sealData, unsealData } from 'iron-session';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 /**
  * The secrets of one sign-in attempt, kept between the redirect to Keycloak and the callback:

@@ -34,12 +34,13 @@ describe('parseEnv', () => {
       log: { level: 'info', pretty: false },
       database: { url: minimal.DATABASE_URL, poolMax: 10, statementTimeoutMs: 10_000 },
       redis: { url: minimal.REDIS_URL },
-      http: { trustProxy: false, bodyLimit: '100kb' },
+      http: { trustProxy: false, bodyLimit: '100kb', corsAllowedOrigins: [] },
       rateLimit: {
         windowSeconds: 60,
         ipMaxRequests: 300,
         userMaxRequests: 120,
         exportMaxRequests: 5,
+        uploadMaxRequests: 20,
       },
       storage: {
         endpoint: 'http://storage:9000',
@@ -81,6 +82,7 @@ describe('parseEnv', () => {
       RATE_LIMIT_WINDOW_SECONDS: '10',
       RATE_LIMIT_IP_MAX_REQUESTS: '5',
       RATE_LIMIT_USER_MAX_REQUESTS: '3',
+      RATE_LIMIT_UPLOAD_MAX_REQUESTS: '7',
       AUTH_CLOCK_TOLERANCE_SECONDS: '0',
       DATABASE_POOL_MAX: '4',
       DATABASE_STATEMENT_TIMEOUT_MS: '2500',
@@ -93,8 +95,33 @@ describe('parseEnv', () => {
       ipMaxRequests: 5,
       userMaxRequests: 3,
       exportMaxRequests: 5,
+      uploadMaxRequests: 7,
     });
     expect(config.auth.clockToleranceSeconds).toBe(0);
+  });
+
+  it('reads the CORS allowlist as exact origins', () => {
+    const config = parseEnv({
+      ...minimal,
+      CORS_ALLOWED_ORIGINS: 'https://app.example.com, http://localhost:5173',
+    });
+    expect(config.http.corsAllowedOrigins).toEqual([
+      'https://app.example.com',
+      'http://localhost:5173',
+    ]);
+  });
+
+  it.each([
+    '*',
+    'https://*.example.com',
+    'https://app.example.com/',
+    'https://app.example.com/x',
+    'app.example.com',
+    'ftp://files.example.com',
+  ])('refuses %s in the CORS allowlist: only exact origins, never a wildcard', (entry) => {
+    expect(() =>
+      parseEnv({ ...minimal, CORS_ALLOWED_ORIGINS: `https://ok.example.com,${entry}` }),
+    ).toThrow(/CORS_ALLOWED_ORIGINS: Must be a comma-separated list of origins/);
   });
 
   it('treats empty variables as unset', () => {

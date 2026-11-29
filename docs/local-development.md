@@ -246,15 +246,21 @@ security, you see every tenant's rows.
 - **Versioning.** Every route lives under `/api/v1`.
 - **Errors.** Every error is `application/problem+json` (RFC 9457). The types are listed in [api/problems.md](api/problems.md).
 - **Request ids.** Every response carries `X-Request-Id`, and the same id appears in the problem body and in the log line. The API keeps a caller-supplied id if it is safe (1–128 characters from `A-Z a-z 0-9 . _ -`).
-- **Logs.** Each request produces one JSON line: method, path without the query string, status, duration and request id. Headers, query strings and bodies are never logged. Health probes are not logged.
+- **Logs.** Each request produces one JSON line: method, path without the query string, status, duration and request id. Headers, query strings, bodies and file names are never logged. Health probes are not logged.
+  - Errors keep their type, code, message and stack, and their cause. Nothing else an error carries is logged: a failed query's parameters, a driver's detail, an SMTP envelope.
+  - Every message and stack passes through `redactLogText` (`@safetyboard/shared`), which masks tokens, credentials in URLs, secret query parameters and email addresses. The web BFF's log lines do the same.
 - **Authentication.** Every route declares `@Public()`, `@Authenticated()` or `@RequireCapability(...)`; the API refuses to start if one does not. Send `Authorization: Bearer <access token>`. Missing or invalid tokens get `401`, missing roles `403`, an unreachable Keycloak key set `503`. `GET /api/v1/me` shows how the API sees a token.
-- **Rate limits.** Two fixed-window limits, each one budget across all routes (`RATE_LIMIT_*`):
-  - per client IP for every request, including those rejected with `401`;
-  - per user (`tenant_id` + `sub`) for authenticated ones.
+- **Rate limits.** Fixed-window limits (`RATE_LIMIT_*`):
+  - per client IP for every request, including those rejected with `401`, one budget across all routes;
+  - per user (`tenant_id` + `sub`) for authenticated ones, one budget across all routes;
+  - on top of those, per user: CSV exports (5 a minute) and attachment uploads (20 a minute). The upload limit is checked before the file is read.
 
   The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. A `429` carries `Retry-After`. Health probes are exempt.
 
 - **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF, every browser request reaches the API from the BFF's address, so the BFF forwards the browser's address in `X-Forwarded-For`. `TRUST_PROXY` must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. The compose API trusts its private network (`uniquelocal`); `pnpm dev` keeps `false`, so there all browsers share one per-IP budget and only the per-user limit tells users apart.
+- **Security headers** ([ADR-0011](adr/0011-content-security-policy.md)).
+  - **API:** every response, errors included, has `Content-Security-Policy: default-src 'none'`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, cross-origin policies, and `Cache-Control: no-store`. `/api/docs` gets a policy that lets Swagger UI load its own assets.
+  - **CORS:** off unless `CORS_ALLOWED_ORIGINS` lists exact origins. The web app needs no entry.
 - **Compose budgets.** On one machine every browser, and every end-to-end worker, reaches the API from the same host address. So the compose API allows 3000 requests a minute per IP and 600 per user, instead of the defaults of 300 and 120. Set `RATE_LIMIT_IP_MAX_REQUESTS` or `RATE_LIMIT_USER_MAX_REQUESTS` before `docker compose up` to change them. Deployments start from the defaults.
 - **Domain endpoints** ([ADR-0006](adr/0006-domain-api.md)). The full contract is at `/api/docs`.
 
@@ -302,6 +308,18 @@ the same Redis as the API:
   curl -N -H "Authorization: Bearer $TOKEN" http://localhost:4000/api/v1/events
   ```
 
+## Web security headers
+
+Pages are served with a strict Content-Security-Policy that carries a fresh nonce for every response ([ADR-0011](adr/0011-content-security-policy.md)):
+
+- **Scripts:** only those with the nonce run, and what they load (`'strict-dynamic'`). There is no `unsafe-inline` or `unsafe-eval`, except `unsafe-eval` under `next dev`. A new inline script must read the nonce from the `x-nonce` request header, as the theme script in the root layout does.
+- **Rendering:** every page is rendered per request (the root layout exports `instant = false`), so there are no static shells.
+- **Zod:** the web app imports `z` from `@/lib/zod`, never from `zod`. In browsers Zod then runs without `new Function`, which the policy forbids; ESLint enforces the import.
+- **HTTPS only:** HSTS (two years, subdomains) and `upgrade-insecure-requests` are sent only when `APP_ORIGIN` is `https://`.
+- **Every response:** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, cross-origin isolation headers and a `Permissions-Policy` (`next.config.ts`). BFF routes and static assets get `default-src 'none'`.
+
+Check a page's policy with `curl -sI http://localhost:3000/login`. In a browser, a violation shows in the console as "Refused to …" and fails the `security` E2E suite.
+
 ## End-to-end tests
 
 The Playwright suites in `e2e/` run against the compose stack: real sign-in through Keycloak,
@@ -319,6 +337,7 @@ pnpm --filter @safetyboard/e2e exec playwright show-report         # after a fai
   - `incident-lifecycle`: report to closure across four people, live updates, the admin reopening;
   - `tenant-isolation`: another organization, through the UI and the BFF;
   - `uploads` and `export`: the file rules and the CSV download;
+  - `security`: the nonce CSP on every page with no violation, injected markup that cannot run, no framing, the headers on BFF routes, assets and the API, and the cookie flags;
   - `a11y`: axe on every main page, light and dark, desktop and phone.
 - **Test data:** every test signs in in its own browser context and creates its own synthetic data, with unique titles. Runs add incidents to the local demo tenants; `docker compose down -v` resets them.
 - **Failures:** traces, videos and screenshots are kept for failed tests in `e2e/test-results`; CI uploads them as artifacts (`e2e.yml`).

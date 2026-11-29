@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Public, RequireCapability } from '../src/auth/access-policy.js';
 import { ProblemException } from '../src/common/problem/problem.exception.js';
+import { ExportRateLimit, UploadRateLimit } from '../src/throttling/request-throttler.guard.js';
 import { FakeDataSource } from './support/fake-data-source.js';
 import { createTestApp } from './support/test-app.js';
 import { ALDER, BIRCH, bearer } from './support/tokens.js';
@@ -38,6 +39,18 @@ class UserController {
   exportCsv() {
     return { route: 'export' };
   }
+
+  @Get('limited-export')
+  @ExportRateLimit()
+  limitedExport() {
+    return { route: 'limited-export' };
+  }
+
+  @Get('limited-upload')
+  @UploadRateLimit()
+  limitedUpload() {
+    return { route: 'limited-upload' };
+  }
 }
 
 @Module({ controllers: [PublicController, UserController] })
@@ -53,7 +66,11 @@ describe('rate limiting', () => {
     app = undefined;
   });
 
-  async function start(ipLimit: number, userLimit: number) {
+  async function start(
+    ipLimit: number,
+    userLimit: number,
+    routeLimits: Readonly<Record<string, string>> = {},
+  ) {
     app = await createTestApp({
       imports: [ThrottledModule],
       // Authenticated requests open a tenant transaction; the fake database accepts them.
@@ -62,6 +79,7 @@ describe('rate limiting', () => {
         RATE_LIMIT_IP_MAX_REQUESTS: String(ipLimit),
         RATE_LIMIT_USER_MAX_REQUESTS: String(userLimit),
         RATE_LIMIT_WINDOW_SECONDS: '60',
+        ...routeLimits,
       },
     });
     return request(app.getHttpServer());
@@ -149,6 +167,52 @@ describe('rate limiting', () => {
       .get('/api/v1/test-throttle-user/a')
       .set('Authorization', await bearer())
       .expect(429);
+  });
+
+  it('gives export and upload routes their own small budgets, on top of the user limit', async () => {
+    const http = await start(100, 100, {
+      RATE_LIMIT_EXPORT_MAX_REQUESTS: '1',
+      RATE_LIMIT_UPLOAD_MAX_REQUESTS: '2',
+    });
+    const user = await bearer();
+    const get = (path: string) =>
+      http.get(`/api/v1/test-throttle-user/${path}`).set('Authorization', user);
+
+    await get('limited-export').expect(200);
+    const exportLimited = await get('limited-export').expect(429);
+    expect(problemDetailsSchema.parse(exportLimited.body).type).toBe(LIMITED);
+    expect(exportLimited.headers['retry-after-export']).toBe(exportLimited.headers['retry-after']);
+
+    // The upload budget is separate from the export one.
+    await get('limited-upload').expect(200);
+    const last = await get('limited-upload').expect(200);
+    expect(last.headers['x-ratelimit-remaining-upload']).toBe('0');
+    const uploadLimited = await get('limited-upload').expect(429);
+    expect(uploadLimited.headers['retry-after-upload']).toBe(uploadLimited.headers['retry-after']);
+
+    // Other routes keep the user's general budget, and do not count against the small ones.
+    const other = await get('a').expect(200);
+    expect(other.headers['x-ratelimit-limit-upload']).toBeUndefined();
+    expect(other.headers['x-ratelimit-limit-export']).toBeUndefined();
+  });
+
+  it('counts each user separately on the small budgets too', async () => {
+    const http = await start(100, 100, { RATE_LIMIT_UPLOAD_MAX_REQUESTS: '1' });
+    const first = await bearer();
+    const second = await bearer();
+
+    await http
+      .get('/api/v1/test-throttle-user/limited-upload')
+      .set('Authorization', first)
+      .expect(200);
+    await http
+      .get('/api/v1/test-throttle-user/limited-upload')
+      .set('Authorization', first)
+      .expect(429);
+    await http
+      .get('/api/v1/test-throttle-user/limited-upload')
+      .set('Authorization', second)
+      .expect(200);
   });
 
   it('never throttles health probes', async () => {

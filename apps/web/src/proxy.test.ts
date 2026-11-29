@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Freshness } from '@/lib/server/fresh-session';
+import { HSTS } from '@/lib/server/security-headers';
 import type { SessionData } from '@/lib/server/session-data';
 import { sealSession, sessionData, TEST_ENV, useTestEnv } from '@/test/cookie-jar';
 
@@ -32,6 +33,10 @@ async function visit(path: string, session?: SessionData) {
 }
 
 const passesThrough = (response: Response) => response.headers.get('x-middleware-next') === '1';
+const nonceOf = (policy: string | null) => /'nonce-([^']+)'/.exec(policy ?? '')?.[1];
+/** What the proxy forwards to the render, as Next.js reads it. */
+const forwarded = (response: Response, name: string) =>
+  response.headers.get(`x-middleware-request-${name}`);
 const setCookies = (response: Response) => response.headers.getSetCookie();
 
 describe('proxy', () => {
@@ -102,6 +107,64 @@ describe('proxy', () => {
     ensureFresh.mockResolvedValue({ status: 'current', data: session, changed: false });
     const response = await visit('/login', session);
     expect(response.headers.get('location')).toBe(`${APP}/`);
+  });
+
+  it('gives every page response a CSP with a fresh nonce, and the render the same one', async () => {
+    const first = await visit('/login');
+    const policy = first.headers.get('content-security-policy');
+    const nonce = nonceOf(policy);
+    expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(policy).toContain("script-src 'self' 'nonce-");
+    // Next.js reads the nonce from the request's CSP; the root layout from x-nonce.
+    expect(forwarded(first, 'content-security-policy')).toBe(policy);
+    expect(forwarded(first, 'x-nonce')).toBe(nonce);
+
+    const second = await visit('/login');
+    expect(nonceOf(second.headers.get('content-security-policy'))).not.toBe(nonce);
+  });
+
+  it('puts the policy on redirects too', async () => {
+    const response = await visit('/incidents');
+    expect(response.status).toBe(303);
+    expect(nonceOf(response.headers.get('content-security-policy'))).toBeDefined();
+  });
+
+  it('keeps a refreshed session for the render alongside the forwarded policy', async () => {
+    const session = sessionData();
+    ensureFresh.mockResolvedValue({
+      status: 'current',
+      data: { ...session, accessToken: 'access-token-2' },
+      changed: true,
+    });
+    const response = await visit('/incidents', session);
+    expect(passesThrough(response)).toBe(true);
+    expect(forwarded(response, 'x-nonce')).toBeDefined();
+    // Next.js merges these into the request's cookies, over the forwarded Cookie header.
+    expect(response.headers.get('x-middleware-set-cookie')).toContain('__Host-sb-session');
+  });
+
+  it('leaves BFF calls alone: their policy comes from next.config.ts', async () => {
+    const response = await visit('/api/v1/me');
+    expect(response.headers.get('content-security-policy')).toBeNull();
+    expect(forwarded(response, 'x-nonce')).toBeNull();
+  });
+
+  it('sends HSTS only over HTTPS', async () => {
+    expect((await visit('/login')).headers.get('strict-transport-security')).toBeNull();
+
+    vi.resetModules();
+    process.env.APP_ORIGIN = 'https://board.example';
+    try {
+      const { proxy: secureProxy } = await import('./proxy');
+      const response = await secureProxy(new NextRequest('https://board.example/login'));
+      expect(response.headers.get('strict-transport-security')).toBe(HSTS);
+      expect(response.headers.get('content-security-policy')).toMatch(/upgrade-insecure-requests$/);
+      const api = await secureProxy(new NextRequest('https://board.example/api/v1/me'));
+      expect(api.headers.get('strict-transport-security')).toBe(HSTS);
+    } finally {
+      process.env.APP_ORIGIN = TEST_ENV.APP_ORIGIN;
+      vi.resetModules();
+    }
   });
 
   it('runs on pages and the BFF, never on assets, the sign-in flow or the health check', () => {
