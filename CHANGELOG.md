@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Infrastructure as code and CI completion (M12):
+  - **Terraform:** a validate-only reference deployment for AWS in `infra/terraform`, which deploys nothing ([docs/infrastructure.md](docs/infrastructure.md)):
+    - modules for the network, database (RDS PostgreSQL, encrypted, private, Multi-AZ), cache (Valkey with TLS), storage (private, encrypted S3), registry (ECR, immutable, scanned), cluster, ALB (TLS 1.2/1.3, WAF) and the ECS Fargate services;
+    - an `envs/example` that wires them, with every secret in Secrets Manager;
+    - an estimated monthly cost from AWS's Price List API, and the accepted risks.
+  - **`terraform.yml`:** `terraform fmt`, `validate`, TFLint with the AWS ruleset, and Checkov. Every Checkov skip is justified in the code and in the docs.
+  - **`security.yml`:** gitleaks over the whole git history; Trivy on the dependencies, secrets, Dockerfiles and both images; CycloneDX SBOMs of the images; dependency review on pull requests.
+  - **`codeql.yml`:** CodeQL `security-extended` on the TypeScript and the workflows.
+  - **`lighthouse.yml`:** Lighthouse CI on the sign-in page and on signed-in pages after a scripted Keycloak sign-in (`pnpm lighthouse`), on the mobile and desktop profiles. The results are in [docs/lighthouse.md](docs/lighthouse.md).
+    - Accessibility and best practices score 100 everywhere, and desktop performance 100.
+    - Mobile performance is 98 on the sign-in page and 78–92 on the signed-in pages, under the 95 target, because of blocking time from hydration and the dashboard's charts. It is reported as a warning. Lowering it is a follow-up: load the charts after the first paint or render them on the server.
+  - **Private repository:** CodeQL and dependency review need GitHub Advanced Security on a private repository. Until this one is public, they skip themselves with a notice.
+  - **Docs:** [docs/ci.md](docs/ci.md) describes every workflow and how to run the scans locally.
+  - **Web app:** an app icon (the missing favicon logged a console error) and a `robots.txt` that keeps crawlers out of an internal tool.
 - Security hardening (M11, ADR-0011):
   - **CSP:** a strict Content-Security-Policy on every page, with a fresh nonce per response and `'strict-dynamic'`, and no `unsafe-inline` or `unsafe-eval` for scripts. Next.js's scripts and the theme script carry the nonce. Every page is now rendered per request.
   - **Headers:** on every web response, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, cross-origin policies and a `Permissions-Policy`; HSTS when served over HTTPS. BFF routes and static assets get a policy that allows nothing.
@@ -171,6 +185,10 @@ All notable changes to this project are documented here. The format follows
 - ADR-0001 (toolchain) and ADR-0002 (S3-compatible storage).
 
 ### Changed
+
+- The runtime images no longer contain npm, npx, corepack or yarn, which only ran at build time. The npm bundled with the Node.js base image carried six high-severity advisories.
+- Under reduced motion, pages and new live-feed items appear without fading in. Motion's `reducedMotion="user"` only removed the movement. The axe suite now runs with reduced motion, so it never scans an element halfway through a fade.
+- `.dockerignore` leaves out `infra/` and test output; Terraform's provider cache broke image builds.
 
 - Logged errors no longer carry every property of the error, such as a failed query's text and parameters, a driver's detail with the conflicting values, or an SMTP envelope. pino-http had passed them through its standard serializer.
 - Zod runs jitless in browsers, which the CSP needs: the shared package sets it before building its schemas, and the web app imports `z` from `@/lib/zod` (ESLint enforces it).

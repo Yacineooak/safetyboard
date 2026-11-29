@@ -34,3 +34,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Lighthouse CI runs (pnpm lighthouse)
+.lighthouseci/
+lighthouse-results/

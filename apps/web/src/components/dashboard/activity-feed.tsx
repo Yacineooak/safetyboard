@@ -1,7 +1,7 @@
 'use client';
 
 import { INCIDENT_STATUSES, SEVERITIES } from '@safetyboard/shared';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import Link from 'next/link';
 
 import { cx } from '@/lib/cx';
@@ -66,6 +66,7 @@ const STATUS_TEXT: Record<LiveStatus, string> = {
 export function ActivityFeed() {
   const events = useLive((state) => state.events);
   const status = useLive((state) => state.status);
+  const reduced = useReducedMotion() ?? false;
   return (
     <section
       aria-labelledby="activity-heading"
@@ -95,7 +96,8 @@ export function ActivityFeed() {
               <motion.li
                 key={event.id}
                 layout
-                initial={{ opacity: 0, y: -8 }}
+                // Under reduced motion new activity appears without a fade (see template.tsx).
+                initial={reduced ? false : { opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="flex items-start justify-between gap-3 rounded-md bg-sunken/60 px-3 py-2 text-sm"
               >

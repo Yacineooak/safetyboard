@@ -1,0 +1,20 @@
+# Terraform working files. Nothing is ever applied from this repository, so there is no state.
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfplan
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Real variable files stay local; only the example is committed.
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+
+# The example environment commits its provider lock file; modules do not (CI validates them
+# with a throwaway init).
+modules/**/.terraform.lock.hcl

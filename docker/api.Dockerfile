@@ -28,6 +28,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm --filter=@safetyboard/api deploy --prod --legacy /out
 
 FROM ${NODE_IMAGE} AS runtime
+# The containers run `node` only. The package managers bundled with the base image (npm, npx,
+# corepack, yarn) are dead weight with their own vulnerabilities (Trivy, M12): remove them.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+      /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out/ ./

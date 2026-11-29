@@ -1,0 +1,21 @@
+# gitleaks: the default rules, plus two narrow allowlists for values that look like secrets and
+# are not. Each needs both its path and its pattern to match (condition = "AND"), so a real
+# secret in the same files is still found.
+title = "SafetyBoard"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic JWT-shaped strings in tests: the signature segment spells 'signature' in base64, which no issued token has"
+condition = "AND"
+paths = ['''(^|/)[^/]+\.(spec|test)\.tsx?$''']
+regexTarget = "match"
+regexes = ['''eyJ[\w-]+\.eyJ[\w-]+\.c2lnbmF0dXJl[\w-]*''']
+
+[[allowlists]]
+description = "Keycloak user ids in the demo seed: public identifiers (UUIDs), equal to the ids in the committed realm export"
+condition = "AND"
+paths = ['''(^|/)apps/api/src/db/seed/demo-data\.ts$''']
+regexTarget = "line"
+regexes = ['''keycloakSub: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',?$''']

@@ -101,6 +101,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything but static assets, the sign-in flow itself and the health check.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/auth/|api/health).*)'],
+  // Everything but static assets (the icon and robots.txt included), the sign-in flow itself
+  // and the health check.
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|icon.svg|robots.txt|api/auth/|api/health).*)',
+  ],
 };

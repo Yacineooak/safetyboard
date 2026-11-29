@@ -209,7 +209,7 @@ _Someone with application access, or a compromised API, tries to rewrite or dele
 | Database passwords                 | db-init (owner), API and worker (app role) | `ALTER ROLE`, then restart.                                                                                                                    |
 | Redis password, storage keys, SMTP | API, worker                                | Change at the service, then restart.                                                                                                           |
 
-Every value committed to this repository is `demo-only-*`. A deployment must replace them, ideally from a secrets manager (M12).
+Every value committed to this repository is `demo-only-*`. A deployment must replace them. The reference AWS deployment keeps every secret in AWS Secrets Manager, injected into the tasks and never in Terraform variables or state ([infrastructure.md](infrastructure.md)).
 
 ## Resource-demanding functions
 
@@ -221,8 +221,16 @@ Every value committed to this repository is `demo-only-*`. A deployment must rep
 | KPI aggregation  | per tenant per day             | nightly in the worker, deduplicated by job id                                                       |
 | Lists and search | `ILIKE` over titles            | keyset pagination with a bounded page size, tenant-leading indexes, 10 s statement timeout          |
 
-## Out of scope here
+## Deployment, and what is out of scope
 
-- **TLS, WAF and log shipping:** TLS termination, a web application firewall, log shipping and secrets storage belong to the deployment (M12, Terraform).
+- **The reference AWS deployment** (`infra/terraform`, [infrastructure.md](infrastructure.md)) adds what the local stack cannot show:
+  - TLS 1.2/1.3 at the load balancer;
+  - a WAF with AWS managed rules and a rate limit;
+  - private subnets, with per-service security groups;
+  - KMS-encrypted data stores and logs;
+  - Secrets Manager.
+
+  CI validates it with Terraform, TFLint and Checkov; nothing deploys it. Its accepted risks, such as plain HTTP from the web tasks to the API inside the VPC, are listed there.
+
 - **MFA:** it is not enforced in the demo realm; Keycloak supports it with a required action.
 - **Malware scanning of uploads:** none.

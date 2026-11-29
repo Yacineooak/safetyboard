@@ -12,3 +12,11 @@ docs
 **/.env
 **/.env.*
 !**/.env.example
+
+# Not part of any image: infrastructure code (and Terraform's provider cache), test output.
+infra
+**/.terraform
+**/.lighthouseci
+**/lighthouse-results
+**/playwright-report
+**/test-results

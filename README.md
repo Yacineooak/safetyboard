@@ -15,9 +15,10 @@ A multi-tenant web application for reporting safety incidents and tracking corre
 > - the web foundation and BFF sign-in (M8): Authorization Code + PKCE through Next.js route handlers, tokens sealed in httpOnly `__Host-` cookies and refreshed server-side, CSRF protection, sign-out at Keycloak, a design-token system with light and dark themes, and the app shell;
 > - the web features (M9): dashboard with live activity and charts, incidents (list with saved filters, report, detail, workflow, timeline), corrective actions (optimistic updates, board), attachments, CSV export, sites, people and settings;
 > - end-to-end and accessibility tests (M10): Playwright suites per role against the compose stack (lifecycle, tenant isolation, uploads, export) and axe on every page, in CI;
-> - security hardening (M11): a nonce-based Content-Security-Policy, security headers on the web app and the API, a CORS allowlist, upload rate limits, redacted logs, an [ASVS 5.0 checklist](docs/asvs-checklist.md) and a [threat model](docs/threat-model.md).
+> - security hardening (M11): a nonce-based Content-Security-Policy, security headers on the web app and the API, a CORS allowlist, upload rate limits, redacted logs, an [ASVS 5.0 checklist](docs/asvs-checklist.md) and a [threat model](docs/threat-model.md);
+> - infrastructure as code and CI (M12): a validate-only [AWS reference deployment](docs/infrastructure.md) in Terraform, plus [workflows](docs/ci.md) for Trivy, CodeQL, gitleaks, dependency review, Lighthouse CI and the Terraform checks.
 >
-> Infrastructure as code and the CI security workflows come next, then the release; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
+> The release comes next; see [CHANGELOG.md](CHANGELOG.md). This README will document the full system as it lands.
 
 ## Stack
 

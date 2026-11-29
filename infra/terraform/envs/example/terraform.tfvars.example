@@ -1,0 +1,26 @@
+# Example values only. The account ID 111122223333 and the .example names are placeholders
+# (AWS documentation and RFC 2606 reserve them); nothing here identifies a real resource.
+# This repository never applies this configuration.
+
+region              = "us-east-1"
+availability_zones  = ["us-east-1a", "us-east-1b"]
+environment         = "example"
+allowed_account_ids = ["111122223333"]
+
+domain_name     = "safetyboard.example.com"
+certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+
+oidc_issuer    = "https://id.example.com/realms/safetyboard"
+oidc_client_id = "safetyboard-web"
+oidc_audience  = "safetyboard-api"
+
+# Immutable tags pushed to the ECR repositories (for example the commit SHA), or digests.
+web_image = "0123456789abcdef0123456789abcdef01234567"
+api_image = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+mail_from = "SafetyBoard <no-reply@safetyboard.example.com>"
+
+# Cheaper, less resilient options (see docs/infrastructure.md, cost):
+# single_nat_gateway = true
+# db_multi_az        = false
+# cpu_architecture   = "ARM64"

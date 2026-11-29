@@ -176,6 +176,8 @@ describe('proxy', () => {
       '/_next/static/chunks/app.js',
       '/_next/image?url=x',
       '/favicon.ico',
+      '/icon.svg',
+      '/robots.txt',
       '/api/auth/login',
       '/api/auth/callback',
       '/api/health',

@@ -1,0 +1,129 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, for advisories published against code that has not changed.
+  schedule:
+    - cron: '27 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Scanners run from images pinned by digest, not from third-party actions.
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+
+jobs:
+  secrets:
+    name: Secrets in the git history (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Every commit, with the narrow allowlists in .gitleaks.toml (synthetic test tokens,
+      # public demo user ids).
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --redact --no-banner --verbose
+
+  filesystem:
+    name: Dependencies, secrets and Dockerfiles (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Production dependencies in pnpm-lock.yaml (dev dependencies are not shipped), and
+      # anything that looks like a secret in the tree.
+      - name: Vulnerabilities and secrets
+        run: >-
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" fs
+          --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress /src
+
+      # Terraform is checked by checkov in terraform.yml.
+      - name: Dockerfile misconfigurations
+        run: >-
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" config
+          --severity HIGH,CRITICAL --exit-code 1 /src/docker
+
+  images:
+    name: Container images and SBOMs (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the images
+        run: docker compose build api web
+
+      - name: Scan the images
+        run: |
+          for image in safetyboard-api:local safetyboard-web:local; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/trivy \
+              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$image"
+          done
+
+      # CycloneDX inventories of everything in each image (ASVS 15.1.2).
+      - name: SBOMs
+        if: success() || failure()
+        run: |
+          mkdir -p sbom
+          for name in api web; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/trivy -v "$PWD/sbom:/sbom" \
+              "$TRIVY_IMAGE" image --format cyclonedx --output "/sbom/safetyboard-$name.cdx.json" --no-progress "safetyboard-$name:local"
+          done
+
+      - name: Upload the SBOMs
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
+          retention-days: 30
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Dependency review needs a public repository or GitHub Advanced Security (its API is
+      # the dependency graph's). While the repository is private this job notes that it was
+      # skipped instead of failing (docs/ci.md).
+      - name: Repository visibility
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          echo "private=$private" >> "$GITHUB_OUTPUT"
+          if [ "$private" = true ]; then
+            echo "::notice::Dependency review skipped: the repository is private (needs GitHub Advanced Security)."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.visibility.outputs.private == 'false'
+        with:
+          persist-credentials: false
+
+      # New or updated dependencies with high or critical advisories fail the pull request.
+      # (Trivy's lockfile scan in the filesystem job covers them on a private repository.)
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        if: steps.visibility.outputs.private == 'false'
+        with:
+          fail-on-severity: high

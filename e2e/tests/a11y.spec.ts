@@ -10,6 +10,11 @@ import { type DemoUser, settled, signIn, USERS } from '../support/session';
  */
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
+// axe judges what is on screen: a page or a live-feed item caught halfway through its fade-in
+// fails contrast. Under reduced motion nothing animates (template.tsx, activity-feed.tsx), so
+// the scan sees settled pages; at rest both settings render the same colors.
+test.use({ reducedMotion: 'reduce' });
+
 async function expectNoSeriousViolations(page: Page, label: string) {
   await settled(page);
   const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
