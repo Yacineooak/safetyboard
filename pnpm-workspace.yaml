@@ -21,3 +21,13 @@ allowBuilds:
   protobufjs: false
   # Optional native speed-up for msgpackr (used by BullMQ); the pure-JS fallback works.
   msgpackr-extract: false
+
+# Patched versions for advisories in dependencies of dependencies that no release of the direct
+# dependency picks up yet. Both reach only the integration tests (testcontainers -> archiver ->
+# glob 10 -> minimatch 9); nothing in the apps or their images uses them. Drop each override
+# once the direct dependency moves past it.
+overrides:
+  # GHSA-3g3m-2fjr-6pw4: AbortSignal cancellation bypass in glob 9.0.0 to 13.0.6.
+  'glob@>=9.0.0 <13.0.7': 13.0.7
+  # GHSA-g3hv-75wg-m249: pattern amplification DoS in minimatch 7.0.0 to 11.0.0.
+  'minimatch@>=7.0.0 <11.0.1': 11.0.9
