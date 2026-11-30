@@ -1,8 +1,10 @@
+import { mayAttempt } from '@safetyboard/shared';
 import { type ReactNode, Suspense } from 'react';
 
 import { getCsrfToken, getCurrentUser } from '@/lib/server/current-user';
 
 import { Brand } from './brand';
+import { CommandPalette } from './command-palette';
 import { MainNav, type NavItem, NavList } from './main-nav';
 import { UserMenu, UserMenuSkeleton } from './user-menu';
 
@@ -17,7 +19,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
 
 async function SignedInUser() {
   const [user, csrfToken] = await Promise.all([getCurrentUser(), getCsrfToken()]);
-  return <UserMenu name={user.name} roles={user.roles} csrfToken={csrfToken} />;
+  return (
+    <div className="flex items-center gap-3">
+      <CommandPalette canReport={mayAttempt(user.roles, 'incident:create')} />
+      <UserMenu name={user.name} roles={user.roles} csrfToken={csrfToken} />
+    </div>
+  );
 }
 
 /**

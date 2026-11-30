@@ -123,7 +123,7 @@ export function SiteManager({
         </div>
       ) : null}
       {sites.length === 0 ? (
-        <EmptyState title="No sites yet">
+        <EmptyState title="No sites yet" illustration="sites">
           {canManage
             ? 'Add the places where your teams work; incidents are reported against them.'
             : 'An admin adds sites.'}

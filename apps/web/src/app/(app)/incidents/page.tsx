@@ -60,6 +60,7 @@ async function Results({ searchParams }: { readonly searchParams: Params }) {
     return isFiltered(filters) ? (
       <EmptyState
         title="No incidents match this view"
+        illustration="search"
         action={
           <ButtonLink href="/incidents" variant="secondary">
             Clear the filters
@@ -71,6 +72,7 @@ async function Results({ searchParams }: { readonly searchParams: Params }) {
     ) : (
       <EmptyState
         title="No incidents reported yet"
+        illustration="incidents"
         action={<ButtonLink href="/incidents/new">Report an incident</ButtonLink>}
       >
         When someone reports a near miss, an injury or a hazard, it appears here.

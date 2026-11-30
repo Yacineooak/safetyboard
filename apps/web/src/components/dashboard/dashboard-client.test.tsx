@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useLive } from '@/stores/live-store';
@@ -6,11 +6,44 @@ import { useLive } from '@/stores/live-store';
 import { ActivityFeed, describeLiveEvent } from './activity-feed';
 import { SeverityTrendChart, SitesChart } from './charts';
 import { CountUp } from './count-up';
+import { LazyPlot } from './lazy-plot';
 
 const INCIDENT = '77777777-7777-4777-8777-777777777777';
 
+/** jsdom has no IntersectionObserver: this one lets a test say when the element comes near. */
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+  readonly observed: Element[] = [];
+  disconnected = false;
+
+  constructor(
+    readonly callback: (entries: { isIntersecting: boolean }[]) => void,
+    readonly options: { rootMargin?: string },
+  ) {
+    FakeIntersectionObserver.instances.push(this);
+  }
+
+  observe(element: Element) {
+    this.observed.push(element);
+  }
+
+  disconnect() {
+    this.disconnected = true;
+  }
+
+  enter() {
+    this.callback([{ isIntersecting: true }]);
+  }
+}
+
 beforeEach(() => {
   useLive.setState({ status: 'connecting', events: [] });
+  FakeIntersectionObserver.instances = [];
+  vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('describeLiveEvent', () => {
@@ -115,6 +148,44 @@ describe('charts', () => {
     const tables = screen.getAllByRole('table', { hidden: true });
     expect(tables[0]).toHaveTextContent('23 Nov 2026');
     expect(tables[1]).toHaveTextContent('Riverside Warehouse3');
+  });
+});
+
+describe('LazyPlot', () => {
+  const week = { week: '2026-11-23', low: 1, medium: 0, high: 2, critical: 0 };
+
+  it('keeps the space with a placeholder until the chart comes near the viewport', () => {
+    const { container } = render(<LazyPlot kind="trend" data={[week]} />);
+    const box = container.firstElementChild;
+    expect(box).toHaveClass('h-64');
+    expect(box).toHaveAttribute('aria-hidden', 'true');
+    expect(container.querySelector('.animate-pulse')).not.toBeNull();
+    expect(container.querySelector('.recharts-responsive-container')).toBeNull();
+    const [observer] = FakeIntersectionObserver.instances;
+    expect(observer?.observed).toEqual([box]);
+    expect(observer?.options.rootMargin).toBe('0px');
+  });
+
+  it('loads the drawing once it is near, then stops watching', async () => {
+    const { container } = render(
+      <LazyPlot kind="sites" data={[{ site: 'Riverside Warehouse', count: 3 }]} />,
+    );
+    const [observer] = FakeIntersectionObserver.instances;
+    // The drawing renders in a transition, after its code arrives: let both settle.
+    await act(async () => {
+      observer?.enter();
+      await import('./chart-plots');
+    });
+    expect(observer?.disconnected).toBe(true);
+    await waitFor(() => {
+      expect(container.querySelector('.recharts-responsive-container')).not.toBeNull();
+    });
+  });
+
+  it('stops watching when the page goes away', () => {
+    const { unmount } = render(<LazyPlot kind="trend" data={[week]} />);
+    unmount();
+    expect(FakeIntersectionObserver.instances[0]?.disconnected).toBe(true);
   });
 });
 

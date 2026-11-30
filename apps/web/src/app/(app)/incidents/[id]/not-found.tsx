@@ -6,6 +6,7 @@ export default function IncidentNotFound() {
   return (
     <EmptyState
       title="Incident not found"
+      illustration="not-found"
       action={
         <ButtonLink href="/incidents" variant="secondary">
           Back to incidents

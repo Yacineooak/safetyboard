@@ -55,6 +55,101 @@
   --ease-out: var(--sb-ease-out);
 }
 
+/*
+ * The sign-in hero (login/sign-in-hero.tsx): an incident is reported (pulse), gets an action
+ * (tag), then closes (check), on a 12 s loop; each marker sets --hero-delay. Only opacity and
+ * transform move, and only under `motion-safe:`. Inline, so var(--hero-delay) resolves on the
+ * element rather than at :root.
+ */
+@theme inline {
+  --animate-hero-ring: hero-ring 12s var(--sb-ease-out) var(--hero-delay, 0s) infinite both;
+  --animate-hero-open: hero-open 12s var(--sb-ease-out) var(--hero-delay, 0s) infinite both;
+  --animate-hero-tag: hero-tag 12s var(--sb-ease-out) var(--hero-delay, 0s) infinite both;
+  --animate-hero-closed: hero-closed 12s var(--sb-ease-out) var(--hero-delay, 0s) infinite both;
+
+  @keyframes hero-ring {
+    0%,
+    3% {
+      opacity: 0;
+      transform: scale(1);
+    }
+    5% {
+      opacity: 0.8;
+      transform: scale(1);
+    }
+    20% {
+      opacity: 0;
+      transform: scale(2.6);
+    }
+    21% {
+      opacity: 0;
+      transform: scale(1);
+    }
+    23% {
+      opacity: 0.8;
+      transform: scale(1);
+    }
+    38%,
+    100% {
+      opacity: 0;
+      transform: scale(2.6);
+    }
+  }
+
+  @keyframes hero-open {
+    0% {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    4%,
+    54% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    60%,
+    100% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
+  @keyframes hero-tag {
+    0%,
+    24% {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    30%,
+    52% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    58%,
+    100% {
+      opacity: 0;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes hero-closed {
+    0%,
+    54% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    60%,
+    84% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    92%,
+    100% {
+      opacity: 0;
+      transform: scale(1);
+    }
+  }
+}
+
 @layer base {
   html {
     background-color: var(--sb-color-canvas);

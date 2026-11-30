@@ -20,7 +20,9 @@ export function IncidentTimeline({
         Timeline
       </h2>
       {newestFirst.length === 0 ? (
-        <EmptyState title="No history yet">Changes to the incident are recorded here.</EmptyState>
+        <EmptyState title="No history yet" illustration="history">
+          Changes to the incident are recorded here.
+        </EmptyState>
       ) : (
         <ol className="relative flex flex-col gap-4 border-l border-border pl-5">
           {newestFirst.map((entry) => (

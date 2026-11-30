@@ -70,6 +70,38 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('the command palette works from the keyboard alone', async ({ page }, testInfo) => {
+  await signIn(page, userFor(testInfo.project.name, 'dark'));
+  const list = (await (await page.request.get('/api/v1/incidents?limit=1')).json()) as {
+    items: { id: string; reference: string }[];
+  };
+
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Search and commands' });
+  const search = palette.getByRole('combobox', { name: 'Search incidents or type a command' });
+  await expect(search).toBeFocused();
+  await expectNoSeriousViolations(page, 'command palette');
+
+  // The palette also searches incidents as you type: wait for that answer before choosing.
+  const searched = page.waitForResponse((response) =>
+    response.url().includes('/api/v1/incidents?q=corrective'),
+  );
+  await search.fill('corrective');
+  await searched;
+  await expect(palette.getByRole('option').first()).toHaveText('Corrective actions');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/actions$/);
+  await expect(palette).toBeHidden();
+
+  const first = list.items[0];
+  if (first === undefined) return;
+  await page.getByRole('button', { name: 'Search or jump to…' }).click();
+  await search.fill(first.reference);
+  await expect(palette.getByRole('group', { name: 'Incidents' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/incidents/${first.id}$`));
+});
+
 test('keyboard users can skip straight to the content', async ({ page }, testInfo) => {
   await signIn(page, userFor(testInfo.project.name, 'light'), '/incidents');
   await page.keyboard.press('Tab');

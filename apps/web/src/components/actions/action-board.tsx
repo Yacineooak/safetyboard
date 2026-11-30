@@ -94,7 +94,10 @@ export function ActionBoard({
 
   if (actions.length === 0) {
     return (
-      <EmptyState title={view === 'overdue' ? 'Nothing is overdue' : 'No corrective actions here'}>
+      <EmptyState
+        title={view === 'overdue' ? 'Nothing is overdue' : 'No corrective actions here'}
+        illustration={view === 'overdue' ? 'all-clear' : 'actions'}
+      >
         {view === 'mine'
           ? 'Actions assigned to you appear here, with their due dates.'
           : 'Corrective actions are added on an incident, once it is being investigated.'}

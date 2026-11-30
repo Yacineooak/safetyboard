@@ -153,7 +153,7 @@ export function AttachmentsPanel({
         </p>
       ) : null}
       {attachments.length === 0 ? (
-        <EmptyState title="No files attached">
+        <EmptyState title="No files attached" illustration="files">
           {canUpload ? 'Photos of the scene or reports help whoever investigates.' : undefined}
         </EmptyState>
       ) : (

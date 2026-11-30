@@ -153,6 +153,35 @@ describe('small pieces', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Saving');
   });
 
+  it('draw an empty state illustration only as decoration', () => {
+    const names = [
+      'incidents',
+      'search',
+      'actions',
+      'all-clear',
+      'files',
+      'history',
+      'sites',
+      'not-found',
+    ] as const;
+    const { container } = render(
+      <>
+        {names.map((name) => (
+          <EmptyState key={name} title={`Empty ${name}`} illustration={name} />
+        ))}
+        <EmptyState title="Plain" />
+      </>,
+    );
+    const drawings = [...container.querySelectorAll('svg[data-illustration]')];
+    expect(drawings.map((svg) => svg.getAttribute('data-illustration'))).toEqual([...names]);
+    for (const svg of drawings) {
+      expect(svg).toHaveAttribute('aria-hidden', 'true');
+      // Tokens only: no literal colors in the drawing.
+      expect(svg.outerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|fill="(?!none)/i);
+    }
+    expect(screen.getByText('Plain').parentElement?.querySelector('svg')).toBeNull();
+  });
+
   it('retry server trouble but never a request the user must fix', () => {
     const problem = (status: number) =>
       new ApiProblem({ type: 'x', title: 'x', status, request_id: 'r' });

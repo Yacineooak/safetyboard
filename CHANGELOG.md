@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Command palette:** Ctrl+K (⌘K on a Mac), or the search button in the header, opens it.
+  - It can go to any section, report an incident (for roles allowed to), find an incident by reference or title through the BFF, and switch the theme.
+  - It is an ARIA combobox and listbox in a native `<dialog>`, and works from the keyboard alone.
+  - The header carries only the button and the shortcut; the dialog's code loads on first use.
+- **Illustrated empty states:** a small decorative line drawing in each empty list, drawn in the design tokens (`components/ui/empty-illustrations.tsx`).
+- **Sign-in hero:** on wide screens, a warehouse plan where incidents are reported, given an action and closed.
+  - It is SVG and CSS only, with no script and nothing to download.
+  - It is hidden from assistive technology, and still under reduced motion.
+
+### Changed
+
+- **Dashboard charts:**
+  - Each chart's drawing (Recharts) is a separate chunk.
+  - A chart loads only when it scrolls into view (`IntersectionObserver` and `next/dynamic` without SSR).
+  - The server-rendered caption and data table stay the accessible version, and a skeleton keeps the chart's space while it loads.
+  - The drawing renders in a React transition, so it never runs as one long task.
+  - This cuts the script on the dashboard's first load.
+
 ## [1.0.0] - 2026-11-29
 
 The first release: every milestone of the specification (M0–M13). The entries below list what each milestone added and changed.

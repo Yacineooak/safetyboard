@@ -70,7 +70,7 @@ export function IncidentActions({
         {addButton}
       </header>
       {shown.length === 0 ? (
-        <EmptyState title="No corrective actions yet">
+        <EmptyState title="No corrective actions yet" illustration="actions">
           {frozen
             ? 'This incident was closed without corrective actions.'
             : 'Corrective actions record what must change, who owns it and by when.'}
