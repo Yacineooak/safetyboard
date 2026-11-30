@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
 
 - **`pnpm lint` and `pnpm format`:** Prettier also skips the files a clone ignores locally (`.git/info/exclude`), as Git does, besides `.gitignore` and `.prettierignore`. A personal file in the working tree no longer fails the lint.
 
+### Security
+
+- **Advisories in test-only dependencies:** pnpm overrides in `pnpm-workspace.yaml` pin patched versions until the direct dependencies pick them up:
+  - `glob` 13.0.7 for GHSA-3g3m-2fjr-6pw4;
+  - `minimatch` 11.0.9 for GHSA-g3hv-75wg-m249.
+
+  Both reached only the integration tests (`testcontainers` → `archiver`), never the apps or their images.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
