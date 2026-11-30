@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  clientAddress,
   forwardedRequestHeaders,
   forwardedResponseHeaders,
   isStateChanging,
@@ -34,31 +35,64 @@ describe('upstreamUrl', () => {
 });
 
 describe('forwardedRequestHeaders', () => {
+  const incoming = new Headers({
+    accept: 'application/json',
+    'content-type': 'application/json',
+    'idempotency-key': 'key-1',
+    'last-event-id': '1-0',
+    'x-request-id': 'chosen-by-the-browser',
+    'x-forwarded-for': '198.51.100.9, 203.0.113.7',
+    cookie: '__Host-sb-session.0=sealed',
+    authorization: 'Bearer forged',
+    'x-csrf-token': 'csrf',
+    'x-forwarded-host': 'evil.example',
+  });
+
   it('passes the listed headers, drops cookies and any Authorization, and adds the bearer', () => {
-    const forwarded = forwardedRequestHeaders(
-      new Headers({
-        accept: 'application/json',
-        'content-type': 'application/json',
-        'idempotency-key': 'key-1',
-        'last-event-id': '1-0',
-        'x-request-id': 'req-1',
-        'x-forwarded-for': '203.0.113.7',
-        cookie: '__Host-sb-session.0=sealed',
-        authorization: 'Bearer forged',
-        'x-csrf-token': 'csrf',
-        'x-forwarded-host': 'evil.example',
-      }),
-      'access-token',
+    const { 'x-request-id': requestId, ...rest } = Object.fromEntries(
+      forwardedRequestHeaders(incoming, 'access-token', 0),
     );
-    expect(Object.fromEntries(forwarded)).toEqual({
+    expect(rest).toEqual({
       accept: 'application/json',
       authorization: 'Bearer access-token',
       'content-type': 'application/json',
       'idempotency-key': 'key-1',
       'last-event-id': '1-0',
-      'x-forwarded-for': '203.0.113.7',
-      'x-request-id': 'req-1',
     });
+    // The API records the request id in the audit trail: the BFF mints it, the browser cannot.
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(forwardedRequestHeaders(incoming, 'access-token', 0).get('x-request-id')).not.toBe(
+      requestId,
+    );
+  });
+
+  it('passes on only the address a trusted proxy recorded', () => {
+    expect(forwardedRequestHeaders(incoming, 'token', 0).has('x-forwarded-for')).toBe(false);
+    expect(forwardedRequestHeaders(incoming, 'token', 1).get('x-forwarded-for')).toBe(
+      '203.0.113.7',
+    );
+  });
+});
+
+describe('clientAddress', () => {
+  const xff = (value: string) => new Headers({ 'x-forwarded-for': value });
+
+  it('trusts nothing without a proxy in front: the browser wrote the header', () => {
+    expect(clientAddress(xff('203.0.113.7'), 0)).toBeUndefined();
+  });
+
+  it('takes the entry the outermost trusted proxy appended', () => {
+    expect(clientAddress(xff('203.0.113.7'), 1)).toBe('203.0.113.7');
+    expect(clientAddress(xff('10.0.0.1, 198.51.100.9 , 203.0.113.7'), 1)).toBe('203.0.113.7');
+    expect(clientAddress(xff('10.0.0.1, 198.51.100.9, 203.0.113.7'), 2)).toBe('198.51.100.9');
+    expect(clientAddress(xff('2001:db8::1'), 1)).toBe('2001:db8::1');
+  });
+
+  it('gives up on a missing, short or malformed header', () => {
+    expect(clientAddress(new Headers(), 1)).toBeUndefined();
+    expect(clientAddress(xff('203.0.113.7'), 2)).toBeUndefined();
+    expect(clientAddress(xff('not-an-address'), 1)).toBeUndefined();
+    expect(clientAddress(xff('203.0.113.7, '), 1)).toBe('203.0.113.7');
   });
 });
 

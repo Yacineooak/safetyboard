@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 import { pageQueryShape, pageSchema, sortSchema } from '../common/pagination/cursor.js';
+import { singleLineText } from '../common/validation/single-line.js';
 import type { Site } from '../db/entities/index.js';
 
-const name = z.string().trim().min(1).max(200);
+const name = singleLineText(200);
 const address = z.string().trim().min(1).max(500);
 
 export const siteSchema = z

@@ -22,7 +22,18 @@ describe('parseServerEnv', () => {
       OIDC_CLIENT_SECRET: 'demo-only-web-client-secret',
       SESSION_SECRET: 'demo-only-session-secret-0123456789abcdef',
       SESSION_MAX_AGE_SECONDS: 36_000,
+      // Browsers connect directly unless a deployment says otherwise.
+      TRUSTED_PROXY_HOPS: 0,
     });
+  });
+
+  it('accepts a small number of trusted proxy hops, and nothing else', () => {
+    expect(parseServerEnv({ ...valid, TRUSTED_PROXY_HOPS: '1' }).TRUSTED_PROXY_HOPS).toBe(1);
+    for (const hops of ['-1', '6', '1.5', 'all']) {
+      expect(() => parseServerEnv({ ...valid, TRUSTED_PROXY_HOPS: hops }), hops).toThrow(
+        ServerEnvError,
+      );
+    }
   });
 
   it('treats empty variables as unset', () => {

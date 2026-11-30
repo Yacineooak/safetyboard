@@ -5,16 +5,26 @@ export const BOM = String.fromCharCode(0xfeff);
 // (OWASP "CSV injection"): `=HYPERLINK(...)` in a title would run on the reader's machine.
 const FORMULA_START = /^[=+\-@\t\r]/;
 
+// A cell can also start in the middle of a field. Excel splits a CSV on the locale's list
+// separator, `;` in much of Europe, and imports or pastes may split on a tab or a line break:
+// `Spill;=1+1` then opens as two cells, the second a formula. Such a formula character,
+// after any spaces, gets the same apostrophe.
+const FORMULA_AFTER_SEPARATOR = /([;\t\r\n][ \t]*)(?=[=+\-@])/g;
+
 /**
- * One RFC 4180 field. Values that start like a formula get a leading apostrophe, which
+ * One RFC 4180 field. Text that starts like a formula, there or after a separator some
+ * spreadsheet splits on, gets an apostrophe in front of the formula character, which
  * spreadsheets display as text; values with a comma, quote or line break are quoted, with
  * quotes doubled.
  */
 export function csvField(value: string | number | Date | null | undefined): string {
   if (value === null || value === undefined) return '';
-  const text =
-    value instanceof Date ? value.toISOString() : typeof value === 'number' ? String(value) : value;
-  const safe = typeof value === 'string' && FORMULA_START.test(text) ? `'${text}` : text;
+  if (typeof value !== 'string') {
+    // Generated values, never text a user wrote: a negative number stays a number.
+    return value instanceof Date ? value.toISOString() : String(value);
+  }
+  const lead = FORMULA_START.test(value) ? `'${value}` : value;
+  const safe = lead.replace(FORMULA_AFTER_SEPARATOR, "$1'");
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

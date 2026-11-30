@@ -23,6 +23,20 @@ export const APP_ORIGIN = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:
 export async function signIn(page: Page, user: DemoUser, returnTo = '/'): Promise<void> {
   await page.goto(`/login?returnTo=${encodeURIComponent(returnTo)}`);
   await page.getByRole('link', { name: 'Sign in with your organization account' }).click();
+  await completeKeycloakSignIn(page, user);
+}
+
+/**
+ * Signs in from a URL that goes straight to Keycloak, such as `/api/auth/login?returnTo=...`
+ * in a link from someone else, skipping the app's sign-in page.
+ */
+export async function signInThrough(page: Page, user: DemoUser, loginUrl: string): Promise<void> {
+  await page.goto(loginUrl);
+  await completeKeycloakSignIn(page, user);
+}
+
+/** Keycloak's form, then back to the app, which must be interactive before the test goes on. */
+async function completeKeycloakSignIn(page: Page, user: DemoUser): Promise<void> {
   await page.waitForURL(/\/realms\/safetyboard\/protocol\/openid-connect\/auth/);
   await page.locator('#username').fill(user.username);
   await page.locator('#password').fill(PASSWORD);

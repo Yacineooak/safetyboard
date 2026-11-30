@@ -47,5 +47,8 @@ describe('login transactions', () => {
       },
     );
     expect(await unsealLoginTransaction(malformed, password)).toBeUndefined();
+    // A path that only leaves the site once normalized is refused too.
+    const dotted = await sealData({ ...transaction, returnTo: '/.//evil.example/' }, { password });
+    expect(await unsealLoginTransaction(dotted, password)).toBeUndefined();
   });
 });

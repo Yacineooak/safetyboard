@@ -72,6 +72,17 @@ test.describe('attachments', () => {
     ).toBeVisible();
   });
 
+  test('a file of exactly the 10 MiB limit goes through the BFF whole', async () => {
+    // With the form's own bytes the request is larger than 10 MiB: nothing on the way may cut
+    // it short (the Next.js proxy once buffered and truncated bodies at that size).
+    const limit = Buffer.concat([PNG, Buffer.alloc(10 * 1_024 * 1_024 - PNG.length)]);
+    await attach(page, 'limit.png', 'image/png', limit);
+    await expect(page.getByText('Attached limit.png')).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Attachments' }).getByText(/PNG image · 10.0 MB/),
+    ).toBeVisible();
+  });
+
   test('the browser stops oversized and unsupported files before uploading them', async () => {
     const uploads: string[] = [];
     page.on('request', (request) => {

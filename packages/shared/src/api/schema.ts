@@ -579,7 +579,10 @@ export interface components {
       items: components['schemas']['TimelineEntry'][];
     };
     TimelineEntry: {
-      /** @description Audit entry id; increases over time. */
+      /**
+       * Format: uuid
+       * @description Random id of the audit entry. Entries are listed oldest first.
+       */
       id: string;
       action: string;
       /** @enum {string} */

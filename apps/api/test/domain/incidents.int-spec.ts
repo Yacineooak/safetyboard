@@ -686,6 +686,32 @@ describe('timeline', () => {
     ]);
   });
 
+  it('identifies entries by a random id, never by the sequence all tenants share', async () => {
+    const incident = await report(REPORTER);
+    const ids = async () =>
+      (
+        (
+          await f
+            .http()
+            .get(`/api/v1/incidents/${incident.id}/timeline`)
+            .set('Authorization', await f.auth(VIEWER))
+            .expect(200)
+        ).body as { items: { id: string }[] }
+      ).items.map((item) => item.id);
+    const [created] = await ids();
+    expect(created).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    // Stable across reads, and not the internal identity.
+    expect(await ids()).toEqual([created]);
+    const [row] = await f.sql<{ id: string; public_id: string }>(
+      'SELECT id::text AS id, public_id::text AS public_id FROM audit_log WHERE entity_id = $1',
+      [incident.id],
+    );
+    expect(created).toBe(row?.public_id);
+    expect(created).not.toBe(row?.id);
+  });
+
   it('records the request id with every entry, and nothing for a request that failed', async () => {
     const incident = await report(MANAGER);
     await f

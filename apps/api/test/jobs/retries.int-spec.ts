@@ -2,7 +2,7 @@ import { createServer, type AddressInfo } from 'node:net';
 
 import { Logger } from '@nestjs/common';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
-import { Queue, QueueEvents, type Job, type Worker } from 'bullmq';
+import { Job, Queue, type Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -30,6 +30,31 @@ let queueIndex = 0;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * What `job.waitUntilFinished` gives (the return value, or a rejection with the failure
+ * reason), found by polling the job's state. QueueEvents misses an event that lands before its
+ * first blocking read, and a job that fails at once (an invalid payload) can finish inside
+ * that window on a busy machine.
+ */
+async function finished(queue: Queue, job: Job, timeoutMs = 10_000): Promise<unknown> {
+  const id = job.id ?? '';
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    // State first, then the job: once the state says finished, its result is already stored
+    // (both are written by one script), whereas a job read first may predate the result.
+    const state = await queue.getJobState(id);
+    if (state === 'completed' || state === 'failed') {
+      const done = await Job.fromId(queue, id);
+      if (state === 'completed') return done?.returnvalue;
+      throw new Error(done?.failedReason);
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Job ${job.name} did not finish in ${String(timeoutMs)} ms (${state})`);
+    }
+    await delay(25);
+  }
+}
+
 /** A port nothing listens on right now. */
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -46,8 +71,7 @@ async function testQueue<Data>(
   queueIndex += 1;
   const name = `test-queue-${String(queueIndex)}`;
   const queue = new Queue<Data>(name, { connection });
-  const events = new QueueEvents(name, { connection: connection.duplicate() });
-  await events.waitUntilReady();
+  await queue.waitUntilReady();
   const worker: Worker<Data> = startWorker(name, processor, {
     connection,
     deadLetters: letters,
@@ -55,10 +79,9 @@ async function testQueue<Data>(
   });
   cleanup.push(
     () => worker.close(),
-    () => events.close(),
     () => queue.close(),
   );
-  return { name, queue, events, worker };
+  return { name, queue, worker };
 }
 
 async function lettersFor(queue: string): Promise<DeadLetter[]> {
@@ -88,7 +111,7 @@ afterAll(async () => {
 describe('retries', () => {
   it('retries a failing job with backoff until it succeeds, without dead-lettering it', async () => {
     const attempts: number[] = [];
-    const { name, queue, events } = await testQueue((job) => {
+    const { name, queue } = await testQueue((job) => {
       attempts.push(Date.now());
       if (job.attemptsMade < 2) {
         return Promise.reject(new Error(`transient failure ${String(job.attemptsMade)}`));
@@ -104,7 +127,7 @@ describe('retries', () => {
         backoff: { type: 'exponential', delay: 200 },
       },
     );
-    await expect(job.waitUntilFinished(events, 10_000)).resolves.toBe('done');
+    await expect(finished(queue, job)).resolves.toBe('done');
 
     expect(attempts).toHaveLength(3);
     const [first = 0, second = 0, third = 0] = attempts;
@@ -115,7 +138,7 @@ describe('retries', () => {
   });
 
   it('dead-letters a job once it has used every attempt, with its data and reason', async () => {
-    const { name, queue, events } = await testQueue(() =>
+    const { name, queue } = await testQueue(() =>
       Promise.reject(new Error('the dependency is down')),
     );
 
@@ -128,7 +151,7 @@ describe('retries', () => {
         backoff: { type: 'fixed', delay: 100 },
       },
     );
-    await expect(job.waitUntilFinished(events, 10_000)).rejects.toThrow('the dependency is down');
+    await expect(finished(queue, job)).rejects.toThrow('the dependency is down');
 
     expect(await lettersFor(name)).toEqual([
       {
@@ -145,7 +168,7 @@ describe('retries', () => {
 
   it('never retries a job whose payload can not be valid, and dead-letters it at once', async () => {
     let calls = 0;
-    const { name, queue, events } = await testQueue((job) => {
+    const { name, queue } = await testQueue((job) => {
       calls += 1;
       return Promise.resolve(job).then((data) =>
         parseJobData(z.strictObject({ tenantId: z.uuid() }), data),
@@ -153,7 +176,7 @@ describe('retries', () => {
     });
 
     const job = await queue.add('malformed', { tenantId: 'not-a-uuid' }, { attempts: 5 });
-    await expect(job.waitUntilFinished(events, 10_000)).rejects.toThrow(/Invalid test-queue/);
+    await expect(finished(queue, job)).rejects.toThrow(/Invalid test-queue/);
 
     expect(calls).toBe(1);
     const [letter] = await lettersFor(name);
@@ -188,15 +211,15 @@ describe('failures around the queues', () => {
     const refusing = {
       add: () => Promise.reject(new Error('dead-letter queue unavailable')),
     } as unknown as Queue<DeadLetter>;
-    const { queue, events } = await testQueue(
+    const { queue } = await testQueue(
       (job) => (job.name === 'bad' ? Promise.reject(new Error('boom')) : Promise.resolve('ok')),
       refusing,
     );
 
     const bad = await queue.add('bad', {}, { attempts: 1 });
-    await expect(bad.waitUntilFinished(events, 10_000)).rejects.toThrow('boom');
+    await expect(finished(queue, bad)).rejects.toThrow('boom');
     const good = await queue.add('good', {});
-    await expect(good.waitUntilFinished(events, 10_000)).resolves.toBe('ok');
+    await expect(finished(queue, good)).resolves.toBe('ok');
   });
 
   it('fails fast in the request path when Redis is unreachable', async () => {

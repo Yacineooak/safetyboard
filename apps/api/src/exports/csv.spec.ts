@@ -26,6 +26,33 @@ describe('csvField', () => {
   it('does not touch negative numbers passed as numbers', () => {
     expect(csvField(-3)).toBe('-3');
   });
+
+  // Excel in a locale whose list separator is ';' splits `Spill;=1+1;x` into three cells.
+  it.each([
+    'Spill;=1+1;x',
+    "Spill; =cmd|' /C calc'!A0",
+    'Spill\t@SUM(A1:A2)',
+    'a;+1+1',
+    'a;-2+3',
+    'a;\t =1',
+    'Spill\n=1+1',
+    '=a;=b',
+  ])('neutralizes a formula after an inner separator in %j', (value) => {
+    const field = csvField(value).replace(/^"|"$/g, '');
+    for (const cell of field.split(/[;\t\r\n]/)) {
+      expect(/^[ \t]*[=+\-@]/.test(cell), JSON.stringify(cell)).toBe(false);
+    }
+  });
+
+  it.each([
+    ['Bay 3; north wall', 'Bay 3; north wall'],
+    ['Spill; 3 drums', 'Spill; 3 drums'],
+    ['Spill, bay 3', '"Spill, bay 3"'],
+    ['Pressure = 3 bar', 'Pressure = 3 bar'],
+    ['Temp; -5 C', "Temp; '-5 C"],
+  ])('leaves ordinary text as it was: %j', (value, expected) => {
+    expect(csvField(value)).toBe(expected);
+  });
 });
 
 describe('toCsv', () => {
@@ -43,5 +70,18 @@ describe('toCsv', () => {
     expect(csv).toBe(
       `${BOM}reference,title\r\nINC-2026-0001,Spill\r\nINC-2026-0002,"'=cmd|""/c calc""!A1"\r\n`,
     );
+  });
+
+  it('gives a semicolon-splitting spreadsheet no cell that starts like a formula', () => {
+    const csv = toCsv(
+      [
+        { header: 'reference', value: (row: { ref: string; title: string }) => row.ref },
+        { header: 'title', value: (row) => row.title },
+      ],
+      [{ ref: 'INC-2026-0003', title: 'Spill;=1+1;x' }],
+    );
+    const row = csv.split('\r\n')[1] ?? '';
+    expect(row).toBe("INC-2026-0003,Spill;'=1+1;x");
+    for (const cell of row.split(';')) expect(/^[=+\-@]/.test(cell)).toBe(false);
   });
 });

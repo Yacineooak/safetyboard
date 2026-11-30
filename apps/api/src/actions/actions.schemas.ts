@@ -2,9 +2,10 @@ import { ACTION_STATUSES, actionStatusSchema, OPEN_ACTION_STATUSES } from '@safe
 import { z } from 'zod';
 
 import { pageQueryShape, pageSchema, sortSchema } from '../common/pagination/cursor.js';
+import { singleLineText } from '../common/validation/single-line.js';
 import type { CorrectiveAction } from '../db/entities/index.js';
 
-const title = z.string().trim().min(1).max(200);
+const title = singleLineText(200);
 const description = z.string().trim().min(1).max(10_000);
 const dueDate = z.iso.date().meta({ description: 'Calendar date, YYYY-MM-DD.' });
 const version = z

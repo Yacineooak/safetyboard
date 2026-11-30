@@ -37,7 +37,7 @@ Use a BFF:
 
 - **What injected script can still do:** an attacker's script can still act as the user through the BFF while the page is open. The nonce-based CSP (ADR-0011) makes injecting script much harder, but it cannot remove this. What the BFF removes is token theft: nothing in the page can be exfiltrated and replayed elsewhere, or after the session ends.
 - **CSRF:** cookies are ambient credentials, so every state-changing BFF route needs `Sec-Fetch-Site`/`Origin` to be this app, plus a CSRF token that matches the `SameSite=Strict` cookie (ADR-0009).
-- **One more hop:** every API call goes through the web server. The proxy streams bodies (uploads, the event stream) rather than buffering them.
+- **One more hop:** every API call goes through the web server. The BFF route streams bodies (uploads, the event stream) rather than buffering them, and checks the session before it reads any. `proxy.ts` must never match `/api/`: Next.js buffers the body of every request a proxy sees (up to `proxyClientMaxBodySize`) before the proxy or the route runs, and silently cuts it at that limit.
 - **Cookie size:** three tokens take two cookie chunks (about 5.5 KB).
 - **Single-use refresh tokens:** Keycloak accepts each refresh token once, so the refresh is single-flight and lives in `proxy.ts`.
 - **API exposure:** the API needs no CORS and can stay off the public internet (the reference deployment reaches it through Service Connect only).

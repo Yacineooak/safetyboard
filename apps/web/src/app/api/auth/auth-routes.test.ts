@@ -72,6 +72,10 @@ describe('GET /api/auth/login', () => {
     oidc.authorizationUrl.mockResolvedValue(AUTHORIZE);
     await login(new NextRequest(`${APP}/api/auth/login?returnTo=//evil.example`));
     expect(oidc.authorizationUrl).toHaveBeenCalledWith(expect.objectContaining({ returnTo: '/' }));
+    // A dot segment that normalizes to `//evil.example` (found in the security audit).
+    oidc.authorizationUrl.mockClear();
+    await login(new NextRequest(`${APP}/api/auth/login?returnTo=%2F.%2F%2Fevil.example%2F`));
+    expect(oidc.authorizationUrl).toHaveBeenCalledWith(expect.objectContaining({ returnTo: '/' }));
   });
 
   it('says sign-in is unavailable when Keycloak cannot be reached', async () => {

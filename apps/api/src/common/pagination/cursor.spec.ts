@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { ProblemException } from '../problem/problem.exception.js';
-import { decodeCursor, encodeCursor, pageQueryShape, parseSort, sortSchema } from './cursor.js';
+import {
+  decodeCursor,
+  encodeCursor,
+  fitsSortKind,
+  pageQueryShape,
+  parseSort,
+  sortSchema,
+} from './cursor.js';
 import { containsPattern } from './search.js';
 
 const ID = '8c670997-b241-4217-b1b9-0f25fffe5ec1';
@@ -43,6 +50,46 @@ describe('cursors', () => {
   it('reject a cursor made for another sort order', () => {
     const cursor = encodeCursor({ s: 'name', v: 'a', id: ID });
     expect(() => decodeCursor(cursor, '-name')).toThrow(ProblemException);
+  });
+
+  it('reject a value its field could not hold, rather than failing the query', () => {
+    const cursor = (v: string) => encodeCursor({ s: 'created_at', v, id: ID });
+    for (const v of ['yesterday', '2026-13-01 00:00:00+00', '2026-02-30 10:00:00+00', '']) {
+      expect(() => decodeCursor(cursor(v), 'created_at', 'timestamp'), v).toThrow(ProblemException);
+    }
+    expect(decodeCursor(cursor('2026-11-29 10:00:00.123456+00'), 'created_at', 'timestamp').v).toBe(
+      '2026-11-29 10:00:00.123456+00',
+    );
+    // The same value is fine as text.
+    expect(decodeCursor(cursor('yesterday'), 'created_at', 'text').v).toBe('yesterday');
+  });
+});
+
+describe('fitsSortKind', () => {
+  it.each([
+    ['timestamp', '2026-11-29 10:00:00+00', true],
+    ['timestamp', '2026-11-29 10:00:00.5-05:30', true],
+    ['timestamp', '2024-02-29 23:59:59.999999+14', true],
+    ['timestamp', '2026-11-29T10:00:00Z', true],
+    ['timestamp', '2025-02-29 10:00:00+00', false],
+    ['timestamp', '2026-11-29 24:00:00+00', false],
+    ['timestamp', '2026-11-29 10:60:00+00', false],
+    ['timestamp', '2026-11-29 10:00:00+16', false],
+    ['timestamp', '0000-01-01 00:00:00+00', false],
+    ['timestamp', '2026-11-29', false],
+    ['date', '2026-11-29', true],
+    ['date', '2000-02-29', true],
+    ['date', '1900-02-29', false],
+    ['date', '2026-11-31', false],
+    ['date', '2026-1-1', false],
+    ['integer', '0', true],
+    ['integer', '-2147483648', true],
+    ['integer', '2147483648', false],
+    ['integer', '1e3', false],
+    ['integer', '', false],
+    ['text', 'anything at all', true],
+  ] as const)('%s %j fits: %s', (kind, value, fits) => {
+    expect(fitsSortKind(kind, value)).toBe(fits);
   });
 });
 

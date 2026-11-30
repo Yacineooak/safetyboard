@@ -3,9 +3,17 @@ import { NextResponse } from 'next/server';
 import { CSRF_COOKIE } from '../auth/constants';
 import { READABLE_COOKIE } from './cookies';
 
-/** A 303 to a path on this app (or an absolute URL), never cached. */
+/**
+ * A 303, never cached. A string target is a path on this app: if it resolves to any other
+ * origin (`//host`, an absolute URL), the redirect goes to the dashboard instead. Only a `URL`
+ * the server built itself, such as Keycloak's authorization or logout endpoint, may leave.
+ */
 export function seeOther(target: string | URL, appOrigin: string): NextResponse {
-  const response = NextResponse.redirect(new URL(target, appOrigin), 303);
+  let location = new URL(target, appOrigin);
+  if (typeof target === 'string' && location.origin !== new URL(appOrigin).origin) {
+    location = new URL('/', appOrigin);
+  }
+  const response = NextResponse.redirect(location, 303);
   response.headers.set('cache-control', 'no-store');
   return response;
 }

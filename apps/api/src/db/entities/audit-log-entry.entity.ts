@@ -10,6 +10,13 @@ export class AuditLogEntry {
   @PrimaryGeneratedColumn('identity', { type: 'bigint', generatedIdentity: 'ALWAYS' })
   id!: string;
 
+  /**
+   * The id clients see: random, so it says nothing about other tenants (the identity above is
+   * one sequence for all of them). Set by the database.
+   */
+  @Column({ name: 'public_id', type: 'uuid', insert: false, update: false })
+  publicId!: string;
+
   @Column({ name: 'tenant_id', type: 'uuid' })
   tenantId!: string;
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { type DemoUser, signIn, USERS } from '../support/session';
+import { APP_ORIGIN, type DemoUser, signIn, signInThrough, USERS } from '../support/session';
 
 /** What each role is offered (the API enforces the same rules; ADR-0005). */
 const ROLES: readonly {
@@ -76,6 +76,19 @@ test.describe('signing in, per role', () => {
     await signIn(page, USERS.alderViewer, '/incidents?status=open');
     await expect(page).toHaveURL(/\/incidents\?status=open$/);
     await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('open');
+  });
+
+  test('never returns to another site, even through a path that normalizes to one', async ({
+    page,
+  }) => {
+    // `/.//evil.example/` becomes `//evil.example/` once dot segments are removed. A link
+    // straight to the sign-in route skips the sign-in page and its own check.
+    await signInThrough(
+      page,
+      USERS.alderViewer,
+      `/api/auth/login?returnTo=${encodeURIComponent('/.//evil.example/')}`,
+    );
+    await expect(page).toHaveURL(`${APP_ORIGIN}/`);
   });
 
   test('signs out of the app and of Keycloak', async ({ page }) => {

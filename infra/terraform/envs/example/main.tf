@@ -221,6 +221,10 @@ module "web" {
     API_INTERNAL_URL = "http://api:4000"
     OIDC_ISSUER      = var.oidc_issuer
     OIDC_CLIENT_ID   = var.oidc_client_id
+
+    # The load balancer appends the address it saw to X-Forwarded-For: the BFF passes on
+    # that entry, and nothing a browser wrote before it.
+    TRUSTED_PROXY_HOPS = "1"
   }
   secrets = {
     OIDC_CLIENT_SECRET = aws_secretsmanager_secret.out_of_band["oidc-client-secret"].arn

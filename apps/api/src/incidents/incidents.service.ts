@@ -283,7 +283,7 @@ export class IncidentsService {
       items: entries.map((entry) => {
         const actor = (entry as AuditLogEntry & { actor?: User | null }).actor ?? null;
         return {
-          id: entry.id,
+          id: entry.publicId,
           action: entry.action,
           entity_type: entry.entityType as 'incident' | 'corrective_action' | 'attachment',
           entity_id: String(entry.entityId),

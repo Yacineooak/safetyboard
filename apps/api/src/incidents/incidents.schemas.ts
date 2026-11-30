@@ -7,12 +7,13 @@ import {
 import { z } from 'zod';
 
 import { pageQueryShape, pageSchema, sortSchema } from '../common/pagination/cursor.js';
+import { singleLineText } from '../common/validation/single-line.js';
 import type { Incident } from '../db/entities/index.js';
 
 /** Clock skew tolerated when checking that an incident did not happen in the future. */
 export const FUTURE_TOLERANCE_MS = 5 * 60_000;
 
-const title = z.string().trim().min(1).max(200);
+const title = singleLineText(200);
 const description = z.string().trim().min(1).max(10_000);
 const occurredAt = z.iso
   .datetime({ offset: true })
@@ -134,7 +135,9 @@ export type TransitionIncident = z.infer<typeof transitionIncidentSchema>;
 
 export const timelineEntrySchema = z
   .object({
-    id: z.string().meta({ description: 'Audit entry id; increases over time.' }),
+    id: z
+      .uuid()
+      .meta({ description: 'Random id of the audit entry. Entries are listed oldest first.' }),
     action: z.string(),
     entity_type: z.enum(['incident', 'corrective_action', 'attachment']),
     entity_id: z.uuid(),

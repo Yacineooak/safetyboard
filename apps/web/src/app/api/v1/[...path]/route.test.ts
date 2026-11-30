@@ -3,6 +3,8 @@ import type * as NextServer from 'next/server';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Freshness } from '@/lib/server/fresh-session';
+import type { SessionData } from '@/lib/server/session-data';
 import { jar, sealSession, sessionData, TEST_ENV, useTestEnv } from '@/test/cookie-jar';
 
 import { GET, POST } from './route';
@@ -16,6 +18,11 @@ vi.mock('next/headers', async () => {
   return { cookies: () => Promise.resolve(store) };
 });
 
+const ensureFresh = vi.hoisted(() =>
+  vi.fn<(data: SessionData, now?: number) => Promise<Freshness>>(),
+);
+vi.mock('@/lib/server/fresh-session', () => ({ ensureFresh }));
+
 const APP = TEST_ENV.APP_ORIGIN;
 const upstream = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 
@@ -26,6 +33,10 @@ beforeAll(() => {
 beforeEach(async () => {
   jar.reset();
   upstream.mockReset();
+  ensureFresh.mockReset();
+  ensureFresh.mockImplementation((data) =>
+    Promise.resolve({ status: 'current', data, changed: false }),
+  );
   vi.stubGlobal('fetch', upstream);
   jar.values.set('__Host-sb-session', await sealSession(sessionData()));
 });
@@ -145,6 +156,68 @@ describe('the BFF proxy', () => {
   it('refuses paths that would leave /api/v1', async () => {
     const response = await GET(request('x'), context('..', 'health'));
     expect(response.status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('checks the session before reading a byte of the body', async () => {
+    jar.reset();
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const response = await POST(
+      request('incidents/x/attachments', {
+        method: 'POST',
+        headers: { origin: APP, 'content-type': 'multipart/form-data; boundary=b' },
+        body,
+        duplex: 'half',
+      }),
+      context('incidents', 'x', 'attachments'),
+    );
+    expect(response.status).toBe(401);
+    expect(pulled).toBe(false);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('refreshes an expiring access token first, and keeps the new session', async () => {
+    ensureFresh.mockImplementation((data) =>
+      Promise.resolve({
+        status: 'current',
+        data: { ...data, accessToken: 'access-token-2' },
+        changed: true,
+      }),
+    );
+    upstream.mockResolvedValue(new Response('{}', { status: 200 }));
+    const response = await GET(request('me'), context('me'));
+    expect(response.status).toBe(200);
+    const [, init] = upstream.mock.calls[0] ?? [];
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-token-2');
+    expect(
+      jar.writes.some((write) => write.name.startsWith('__Host-sb-session') && write.value !== ''),
+    ).toBe(true);
+  });
+
+  it('ends a session Keycloak refused, and answers 401', async () => {
+    ensureFresh.mockResolvedValue({ status: 'signed-out' });
+    const response = await GET(request('me'), context('me'));
+    expect(response.status).toBe(401);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(jar.written('__Host-sb-csrf')).toMatchObject({ value: '', options: { maxAge: 0 } });
+    expect(
+      jar.writes.some((write) => write.name.startsWith('__Host-sb-session') && write.value === ''),
+    ).toBe(true);
+  });
+
+  it('answers 503 when the token cannot be renewed', async () => {
+    ensureFresh.mockResolvedValue({ status: 'unavailable' });
+    const response = await GET(request('me'), context('me'));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('5');
     expect(upstream).not.toHaveBeenCalled();
   });
 

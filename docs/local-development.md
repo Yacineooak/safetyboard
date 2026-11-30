@@ -106,7 +106,7 @@ Birch Freight's users see none of Alder Works' data, and the reverse.
 - **Web sign-in** ([ADR-0009](adr/0009-web-bff-session.md)). The browser never holds a token.
   - `/api/auth/login` starts Authorization Code + PKCE at Keycloak.
   - `/api/auth/callback` redeems the code server-side and seals the tokens into httpOnly `__Host-sb-session` cookies.
-  - `proxy.ts` refreshes the access token a minute before it expires.
+  - The access token is refreshed a minute before it expires: by `proxy.ts` for pages, by the BFF route for API calls.
   - Browser code calls the API through the BFF at `http://localhost:3000/api/v1/*`, which adds the bearer token; Server Components call the API directly.
   - Sign-out is a POST that ends the Keycloak session too.
   - The web container reaches Keycloak at `keycloak:8080` (`OIDC_INTERNAL_URL`), like the API.
@@ -245,7 +245,7 @@ security, you see every tenant's rows.
 
 - **Versioning.** Every route lives under `/api/v1`.
 - **Errors.** Every error is `application/problem+json` (RFC 9457). The types are listed in [api/problems.md](api/problems.md).
-- **Request ids.** Every response carries `X-Request-Id`, and the same id appears in the problem body and in the log line. The API keeps a caller-supplied id if it is safe (1–128 characters from `A-Z a-z 0-9 . _ -`).
+- **Request ids.** Every response carries `X-Request-Id`, and the same id appears in the problem body, the log line and any audit entry. The API keeps a caller-supplied id if it is safe (1–128 characters from `A-Z a-z 0-9 . _ -`); the BFF never passes on a browser's, and sends one it generated.
 - **Logs.** Each request produces one JSON line: method, path without the query string, status, duration and request id. Headers, query strings, bodies and file names are never logged. Health probes are not logged.
   - Errors keep their type, code, message and stack, and their cause. Nothing else an error carries is logged: a failed query's parameters, a driver's detail, an SMTP envelope.
   - Every message and stack passes through `redactLogText` (`@safetyboard/shared`), which masks tokens, credentials in URLs, secret query parameters and email addresses. The web BFF's log lines do the same.
@@ -257,7 +257,7 @@ security, you see every tenant's rows.
 
   The counters are shared through Redis, so every API instance enforces the same budget. If Redis is down, requests get `503` rather than going through unthrottled. A `429` carries `Retry-After`. Health probes are exempt.
 
-- **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF, every browser request reaches the API from the BFF's address, so the BFF forwards the browser's address in `X-Forwarded-For`. `TRUST_PROXY` must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. The compose API trusts its private network (`uniquelocal`); `pnpm dev` keeps `false`, so there all browsers share one per-IP budget and only the per-user limit tells users apart.
+- **Client IP and `TRUST_PROXY`.** The per-IP limit keys on `req.ip`. Behind the web BFF, every browser request reaches the API from the BFF's address. When proxies in front of the web app append the browser's address to `X-Forwarded-For`, set the web's `TRUSTED_PROXY_HOPS` to their number: the BFF then forwards the entry the outermost one recorded, and nothing a browser wrote. With the default 0 it forwards no address, since a browser that connects directly can write any. `TRUST_PROXY` on the API must name the BFF's address or subnet, and nothing else: any trusted hop can claim any client address. The compose API trusts its private network (`uniquelocal`). Locally every browser shares one per-IP budget (compose widens it), and the per-user limit tells users apart.
 - **Security headers** ([ADR-0011](adr/0011-content-security-policy.md)).
   - **API:** every response, errors included, has `Content-Security-Policy: default-src 'none'`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, cross-origin policies, and `Cache-Control: no-store`. `/api/docs` gets a policy that lets Swagger UI load its own assets.
   - **CORS:** off unless `CORS_ALLOWED_ORIGINS` lists exact origins. The web app needs no entry.

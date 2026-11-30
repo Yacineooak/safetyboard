@@ -51,13 +51,15 @@ export function contentSecurityPolicy(options: PolicyOptions): string {
   return directives.join('; ');
 }
 
-/** Two years, the preload list's minimum; only ever sent over HTTPS. */
+/** Two years, the preload list's minimum. */
 export const HSTS = 'max-age=63072000; includeSubDomains';
 
 /**
  * Headers for every response, pages, BFF routes and static assets alike. None depends on the
- * environment, so next.config.ts can set them at build time. HSTS does depend on it, so the
- * proxy adds it.
+ * environment, so next.config.ts can set them at build time. HSTS is the exception: the proxy
+ * adds it to pages over HTTPS only, and next.config.ts sends it on route handlers and static
+ * assets, which the proxy never sees. Browsers ignore it on a plain-HTTP response (RFC 6797
+ * §8.1), so sending it in local development changes nothing.
  */
 export const STATIC_SECURITY_HEADERS: readonly { readonly key: string; readonly value: string }[] =
   [

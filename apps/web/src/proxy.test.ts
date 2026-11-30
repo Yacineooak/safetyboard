@@ -49,8 +49,7 @@ describe('proxy', () => {
     expect(ensureFresh).not.toHaveBeenCalled();
   });
 
-  it('lets signed-out API calls and the sign-in page through (the handlers answer)', async () => {
-    expect(passesThrough(await visit('/api/v1/me'))).toBe(true);
+  it('lets a signed-out visit to the sign-in page through', async () => {
     expect(passesThrough(await visit('/login'))).toBe(true);
   });
 
@@ -69,7 +68,7 @@ describe('proxy', () => {
       data: { ...session, accessToken: 'access-token-2' },
       changed: true,
     });
-    const response = await visit('/api/v1/me', session);
+    const response = await visit('/incidents', session);
     expect(passesThrough(response)).toBe(true);
     const written = setCookies(response).find((c) => c.startsWith('__Host-sb-session'));
     expect(written).toMatch(/; Secure; HttpOnly; SameSite=lax$/);
@@ -87,17 +86,10 @@ describe('proxy', () => {
     const cleared = setCookies(page);
     expect(cleared.some((c) => c.startsWith('__Host-sb-session=;'))).toBe(true);
     expect(cleared.some((c) => /^__Host-sb-csrf=;.*Max-Age=0/.test(c))).toBe(true);
-
-    const api = await visit('/api/v1/me', sessionData());
-    expect(passesThrough(api)).toBe(true);
-    expect(setCookies(api).some((c) => c.startsWith('__Host-sb-session=;'))).toBe(true);
   });
 
-  it('answers 503 for API calls when the token cannot be renewed', async () => {
+  it('sends pages to sign in when the token cannot be renewed', async () => {
     ensureFresh.mockResolvedValue({ status: 'unavailable' });
-    const api = await visit('/api/v1/me', sessionData());
-    expect(api.status).toBe(503);
-    expect(api.headers.get('content-type')).toBe('application/problem+json');
     const page = await visit('/', sessionData());
     expect(page.headers.get('location')).toBe(`${APP}/login?returnTo=%2F&error=unavailable`);
   });
@@ -143,12 +135,6 @@ describe('proxy', () => {
     expect(response.headers.get('x-middleware-set-cookie')).toContain('__Host-sb-session');
   });
 
-  it('leaves BFF calls alone: their policy comes from next.config.ts', async () => {
-    const response = await visit('/api/v1/me');
-    expect(response.headers.get('content-security-policy')).toBeNull();
-    expect(forwarded(response, 'x-nonce')).toBeNull();
-  });
-
   it('sends HSTS only over HTTPS', async () => {
     expect((await visit('/login')).headers.get('strict-transport-security')).toBeNull();
 
@@ -159,17 +145,16 @@ describe('proxy', () => {
       const response = await secureProxy(new NextRequest('https://board.example/login'));
       expect(response.headers.get('strict-transport-security')).toBe(HSTS);
       expect(response.headers.get('content-security-policy')).toMatch(/upgrade-insecure-requests$/);
-      const api = await secureProxy(new NextRequest('https://board.example/api/v1/me'));
-      expect(api.headers.get('strict-transport-security')).toBe(HSTS);
     } finally {
       process.env.APP_ORIGIN = TEST_ENV.APP_ORIGIN;
       vi.resetModules();
     }
   });
 
-  it('runs on pages and the BFF, never on assets, the sign-in flow or the health check', () => {
+  it('runs on pages only, never on assets or a route handler under /api/', () => {
     const matches = (url: string) => unstable_doesMiddlewareMatch({ config, url });
-    for (const url of ['/', '/incidents/abc', '/login', '/api/v1/me']) {
+    // Look-alikes of the excluded files are pages (the not-found page): they get the policy.
+    for (const url of ['/', '/incidents/abc', '/login', '/icon.svgx', '/robots.txt.bak']) {
       expect(matches(url), url).toBe(true);
     }
     for (const url of [
@@ -181,6 +166,11 @@ describe('proxy', () => {
       '/api/auth/login',
       '/api/auth/callback',
       '/api/health',
+      // Next.js would buffer the body of any request the proxy sees, before the BFF checks
+      // the session: uploads must stream straight to the route handler.
+      '/api/v1/me',
+      '/api/v1/incidents/abc/attachments',
+      '/api/v1/events',
     ]) {
       expect(matches(url), url).toBe(false);
     }

@@ -5,18 +5,17 @@
  * (the BFF sets its own from the session).
  */
 
+import { isIP } from 'node:net';
+
 /**
- * Request headers the API needs from the browser. `x-forwarded-for` carries the browser's
- * address (Next sets it from the connection), so the API's per-IP rate limit counts each
- * client rather than the BFF as one: the API trusts this hop (`TRUST_PROXY`).
+ * Request headers the API needs from the browser. The browser's address and the request id
+ * are not among them: the BFF sets both itself (see `forwardedRequestHeaders`).
  */
 const FORWARDED_REQUEST_HEADERS = [
   'accept',
   'content-type',
   'idempotency-key',
   'last-event-id',
-  'x-forwarded-for',
-  'x-request-id',
 ] as const;
 
 /** Response headers the browser needs from the API. */
@@ -51,13 +50,43 @@ export function upstreamUrl(
   return `${apiBase}/api/v1/${path}${search}`;
 }
 
-export function forwardedRequestHeaders(incoming: Headers, accessToken: string): Headers {
+/**
+ * The browser's address as the outermost trusted proxy saw it, or undefined when there is no
+ * trustworthy one. Next.js fills `x-forwarded-for` from the connection only when the request
+ * has none, so a browser that connects directly can write any address there. Each trusted
+ * proxy in front appends the address it saw, so with `trustedProxyHops` of them the entry
+ * that many places from the right is the one the outermost proxy recorded.
+ */
+export function clientAddress(incoming: Headers, trustedProxyHops: number): string | undefined {
+  if (trustedProxyHops < 1) return undefined;
+  const entries = (incoming.get('x-forwarded-for') ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  const entry = entries.length >= trustedProxyHops ? entries.at(-trustedProxyHops) : undefined;
+  return entry !== undefined && isIP(entry) !== 0 ? entry : undefined;
+}
+
+/**
+ * The headers for an API call made for a browser: the allowlisted ones, the session's access
+ * token, a fresh request id (the API records it in the audit trail, so a browser must not pick
+ * it) and the browser's address when a trusted proxy recorded one, so the API's per-IP limit
+ * counts each client rather than the BFF as one (the API trusts this hop: `TRUST_PROXY`).
+ */
+export function forwardedRequestHeaders(
+  incoming: Headers,
+  accessToken: string,
+  trustedProxyHops: number,
+): Headers {
   const headers = new Headers();
   for (const name of FORWARDED_REQUEST_HEADERS) {
     const value = incoming.get(name);
     if (value !== null) headers.set(name, value);
   }
   headers.set('authorization', `Bearer ${accessToken}`);
+  headers.set('x-request-id', crypto.randomUUID());
+  const client = clientAddress(incoming, trustedProxyHops);
+  if (client !== undefined) headers.set('x-forwarded-for', client);
   return headers;
 }
 

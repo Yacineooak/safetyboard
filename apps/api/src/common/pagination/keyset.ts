@@ -33,7 +33,7 @@ export async function paginate<Entity extends ObjectLiteral & { id: string }>(
   // microseconds of a timestamptz, and rows within the same millisecond would be skipped.
   query.addSelect(`(${sortField.expression})::text`, 'sort_value');
   if (options.cursor !== undefined) {
-    const after = decodeCursor(options.cursor, options.sort);
+    const after = decodeCursor(options.cursor, options.sort, sortField.kind);
     const type = SQL_TYPE[sortField.kind];
     query.andWhere(
       `(${sortField.expression}, ${id}) ${descending ? '<' : '>'} ` +

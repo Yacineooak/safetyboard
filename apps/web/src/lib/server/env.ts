@@ -24,6 +24,12 @@ const serverEnvSchema = z.object({
   SESSION_SECRET: z.string().min(32, 'Must be at least 32 characters'),
   /** The longest a session lasts, refreshes included (Keycloak's SSO maximum: 10 hours). */
   SESSION_MAX_AGE_SECONDS: z.coerce.number().int().min(300).max(604_800).default(36_000),
+  /**
+   * How many proxies in front of this app append to `X-Forwarded-For` (1 behind the reference
+   * load balancer). 0, the default, means browsers connect directly: their header is theirs to
+   * write, so no address is passed on to the API.
+   */
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

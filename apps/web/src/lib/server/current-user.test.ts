@@ -8,7 +8,8 @@ import type { SessionData } from './session-data';
 const currentSession = vi.hoisted(() => vi.fn<() => Promise<SessionData | undefined>>());
 vi.mock('./session', () => ({ currentSession }));
 vi.mock('next/headers', () => ({
-  headers: () => Promise.resolve(new Headers({ 'x-forwarded-for': '203.0.113.7' })),
+  // A browser-written address, then the one the load balancer appended.
+  headers: () => Promise.resolve(new Headers({ 'x-forwarded-for': '198.51.100.9, 203.0.113.7' })),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => {
@@ -18,9 +19,27 @@ vi.mock('next/navigation', () => ({
 
 beforeEach(() => {
   useTestEnv();
+  delete process.env.TRUSTED_PROXY_HOPS;
   currentSession.mockReset();
   vi.resetModules();
 });
+
+async function apiCall(): Promise<Request | undefined> {
+  currentSession.mockResolvedValue(sessionData());
+  const calls: Request[] = [];
+  vi.stubGlobal('fetch', (request: Request) => {
+    calls.push(request);
+    return Promise.resolve(Response.json({ items: [] }));
+  });
+  try {
+    const { serverApi } = await import('./current-user');
+    const api = await serverApi();
+    await api.GET('/api/v1/kpis');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  return calls[0];
+}
 
 describe('the data access layer', () => {
   it('hands rendering the user, never the tokens', async () => {
@@ -41,20 +60,16 @@ describe('the data access layer', () => {
   });
 
   it("calls the API directly with the session's bearer token", async () => {
-    currentSession.mockResolvedValue(sessionData());
-    const calls: Request[] = [];
-    vi.stubGlobal('fetch', (request: Request) => {
-      calls.push(request);
-      return Promise.resolve(Response.json({ items: [] }));
-    });
-    const { serverApi } = await import('./current-user');
-    const api = await serverApi();
-    await api.GET('/api/v1/kpis');
-    vi.unstubAllGlobals();
+    const call = await apiCall();
+    expect(call?.url).toBe(`${TEST_ENV.API_INTERNAL_URL}/api/v1/kpis`);
+    expect(call?.headers.get('authorization')).toBe('Bearer access-token-1');
+    // With no trusted proxy in front, the browser wrote that header: nothing is passed on.
+    expect(call?.headers.has('x-forwarded-for')).toBe(false);
+  });
 
-    expect(calls[0]?.url).toBe(`${TEST_ENV.API_INTERNAL_URL}/api/v1/kpis`);
-    expect(calls[0]?.headers.get('authorization')).toBe('Bearer access-token-1');
-    // The browser's address, for the API's per-IP limit.
-    expect(calls[0]?.headers.get('x-forwarded-for')).toBe('203.0.113.7');
+  it('passes on the address the trusted load balancer recorded, for the per-IP limit', async () => {
+    process.env.TRUSTED_PROXY_HOPS = '1';
+    const call = await apiCall();
+    expect(call?.headers.get('x-forwarded-for')).toBe('203.0.113.7');
   });
 });

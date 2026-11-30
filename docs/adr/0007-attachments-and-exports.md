@@ -63,7 +63,7 @@ Changing any signed parameter invalidates the signature.
 `POST /exports/incidents` (`export:csv`: managers and admins) takes the list filters in a JSON body.
 
 - **The query:** one parameterized query, scoped by RLS, whose joins also match on `tenant_id`.
-- **The file:** RFC 4180, UTF-8 with a BOM, CRLF line endings. Cells that start like a spreadsheet formula (`= + - @`, tab, CR) get a leading apostrophe, to defuse "CSV injection".
+- **The file:** RFC 4180, UTF-8 with a BOM, CRLF line endings. Cells that start like a spreadsheet formula (`= + - @`, tab, CR) get a leading apostrophe, to defuse "CSV injection". So does a formula character after a `;`, tab or line break inside a value (after any spaces): Excel splits on the locale's list separator, `;` in much of Europe, and imports may split on tabs, so `Spill;=1+1` would otherwise open as a second cell holding a formula. Titles and site names are single-line: the API refuses control characters in them.
 - **Delivery:**
   - stored at `<tenant_id>/exports/<uuid>.csv` in the exports bucket, whose lifecycle rule deletes objects after a day;
   - returned as a presigned URL valid for `EXPORT_URL_TTL_SECONDS` (900 by default);

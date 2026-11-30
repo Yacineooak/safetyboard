@@ -26,6 +26,28 @@ All notable changes to this project are documented here. The format follows
   - The drawing renders in a React transition, so it never runs as one long task.
   - This cuts the script on the dashboard's first load.
 
+### Security
+
+Fixes from a source review of every trust boundary:
+
+- **Open redirect after sign-in:** a return path with a dot segment, such as `/.//evil.example/`, passed the checks and then normalized to `//evil.example/`, which a browser resolves to another site.
+  - `safeReturnTo` now also checks the normalized path, and the sealed sign-in transaction uses the same check.
+  - Redirects to a string path can no longer leave the app's origin (`seeOther`). Only URLs the server built for Keycloak may.
+- **Request bodies buffered before the session check:** `proxy.ts` matched `/api/v1/*`, so Next.js buffered every body up to 10 MiB in memory before the BFF checked anything. It also cut uploads within the multipart overhead of 10 MiB short (a `400`).
+  - The proxy now runs on pages only.
+  - The BFF route refreshes tokens itself, after its origin, session and CSRF checks, then streams the body to the API.
+  - `proxyClientMaxBodySize` is 16 KB, since pages accept no body.
+  - Route handlers and static assets get HSTS from `next.config.ts`.
+- **Event streams leaked when a client left early:** a client that disconnected while the guards ran left behind a subscription and a heartbeat timer, which nothing ever released.
+  - The handler now does nothing for a closed connection.
+  - It releases everything on the response's `close`, and on token expiry or a failed subscription.
+- **Cross-tenant activity count in the timeline:** timeline entries were identified by the audit log's global sequence, so the gap between two ids showed how much every other tenant wrote. Entries now have a random `public_id` (migration `1795824000005`), and the timeline returns it.
+- **CSV formulas inside a value:** only a value's first character was neutralized, but Excel splits on `;` in many locales. A formula character after `;`, a tab or a line break now gets the apostrophe too. Titles and site names refuse control characters.
+- **Browser-chosen request ids:** the BFF passed the browser's `X-Request-Id` to the API, which stores it in audit entries. The BFF now mints a fresh id for every call.
+- **Browser-chosen client address:** the BFF passed on a browser's `X-Forwarded-For`, so a user could spend another address's per-IP budget.
+  - The BFF now passes on only the entry a trusted proxy appended: the new `TRUSTED_PROXY_HOPS` setting, 1 in the reference deployment and 0 (no address) by default.
+- **Malformed pagination cursors:** a cursor whose value did not fit its sort column failed the query (`500`). It is now refused as `400`.
+
 ### Fixed
 
 - **Command palette shortcut before the page is ready:** the header button advertised Ctrl+K (`aria-keyshortcuts`) in the server-rendered HTML, before the shortcut's listener existed, so a key pressed in that moment did nothing.

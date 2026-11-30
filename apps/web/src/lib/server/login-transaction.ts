@@ -1,4 +1,6 @@
 import { sealData, unsealData } from 'iron-session';
+
+import { isSafeReturnTo } from '@/lib/auth/return-to';
 import { z } from '@/lib/zod';
 
 /**
@@ -13,7 +15,8 @@ const loginTransactionSchema = z.object({
   state: z.string().min(1),
   nonce: z.string().min(1),
   codeVerifier: z.string().min(43),
-  returnTo: z.string().startsWith('/'),
+  // Checked again on the way out: the callback redirects here.
+  returnTo: z.string().refine(isSafeReturnTo),
 });
 export type LoginTransaction = z.infer<typeof loginTransactionSchema>;
 
