@@ -31,6 +31,19 @@ export async function signIn(page: Page, user: DemoUser, returnTo = '/'): Promis
     (url) => url.origin === APP_ORIGIN && !url.pathname.startsWith('/api/auth'),
   );
   await expect(page.getByRole('banner').getByRole('link', { name: user.name })).toBeVisible();
+  await waitForInteractiveShell(page);
+}
+
+/**
+ * Pages are server-rendered, so they appear before their scripts run, and a key press or a
+ * client-side handler in between is lost. The command palette button advertises its keyboard
+ * shortcut only once React has attached it: from then on the app shell is interactive.
+ */
+export async function waitForInteractiveShell(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: 'Search or jump to…' })).toHaveAttribute(
+    'aria-keyshortcuts',
+    'Control+K Meta+K',
+  );
 }
 
 /** A fresh browser context for another user in the same test. */

@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api, ok, resetHarness, router } from '@/test/client-harness';
@@ -62,6 +64,36 @@ describe('CommandPalette', () => {
     await waitFor(() => {
       expect(dialog).toHaveAttribute('open');
     });
+  });
+
+  it('advertises Ctrl+K only once the shortcut works, not in the server-rendered HTML', async () => {
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(<CommandPalette canReport />);
+    document.body.append(container);
+    const serverButton = within(container).getByRole('button', { name: 'Search or jump to…' });
+    // Before hydration the key does nothing, so nothing may promise it.
+    expect(serverButton).not.toHaveAttribute('aria-keyshortcuts');
+
+    const recoverable = vi.fn();
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, <CommandPalette canReport />, {
+        onRecoverableError: recoverable,
+      });
+      await Promise.resolve();
+    });
+
+    // Same element, kept by hydration (no mismatch), now with the live shortcut.
+    expect(recoverable).not.toHaveBeenCalled();
+    expect(within(container).getByRole('button', { name: 'Search or jump to…' })).toBe(
+      serverButton,
+    );
+    expect(serverButton).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+
+    act(() => {
+      root?.unmount();
+    });
+    container.remove();
   });
 
   it('opens with Ctrl+K, and lists places and actions by group', async () => {

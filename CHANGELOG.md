@@ -26,6 +26,12 @@ All notable changes to this project are documented here. The format follows
   - The drawing renders in a React transition, so it never runs as one long task.
   - This cuts the script on the dashboard's first load.
 
+### Fixed
+
+- **Command palette shortcut before the page is ready:** the header button advertised Ctrl+K (`aria-keyshortcuts`) in the server-rendered HTML, before the shortcut's listener existed, so a key pressed in that moment did nothing.
+  - The attribute is now set only once the listener is attached, and removed with it.
+  - The end-to-end `signIn` helper waits for it (`waitForInteractiveShell`), so tests no longer press keys into a page that is still hydrating. This was the intermittent E2E failure on `main` after the palette started loading on first use.
+
 ## [1.0.0] - 2026-11-29
 
 The first release: every milestone of the specification (M0–M13). The entries below list what each milestone added and changed.

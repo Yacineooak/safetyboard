@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useLive } from '@/stores/live-store';
 
@@ -153,6 +153,13 @@ describe('charts', () => {
 
 describe('LazyPlot', () => {
   const week = { week: '2026-11-23', low: 1, medium: 0, high: 2, critical: 0 };
+
+  // The drawing module pulls in Recharts, whose first evaluation can block for seconds on a busy
+  // machine. Load it once here, with its own budget, so the tests below time the component's
+  // lazy loading rather than the module loader (its dynamic import then hits the module cache).
+  beforeAll(async () => {
+    await import('./chart-plots');
+  }, 60_000);
 
   it('keeps the space with a placeholder until the chart comes near the viewport', () => {
     const { container } = render(<LazyPlot kind="trend" data={[week]} />);

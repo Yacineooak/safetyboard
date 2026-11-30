@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { SearchIcon } from './search-icon';
 
@@ -17,6 +17,8 @@ function preload() {
   void import('./palette-dialog');
 }
 
+const SHORTCUT = 'Control+K Meta+K';
+
 /**
  * The keyboard way around the app (Ctrl+K or ⌘K, or this button): go to any section, report
  * an incident, find an incident by reference or title, switch the theme. See PaletteDialog.
@@ -25,6 +27,7 @@ export function CommandPalette({ canReport }: { readonly canReport: boolean }) {
   const [open, setOpen] = useState(false);
   // Mounted once asked for, and kept: closing it again is the dialog's own business.
   const [used, setUsed] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
 
   // Ctrl+K / ⌘K anywhere opens it (or closes it again).
   useEffect(() => {
@@ -36,16 +39,22 @@ export function CommandPalette({ canReport }: { readonly canReport: boolean }) {
       }
     };
     window.addEventListener('keydown', onKey);
+    // The server-rendered button arrives before this listener exists, and a shortcut pressed
+    // in between does nothing. So it is advertised (aria-keyshortcuts) only from here on, and
+    // that attribute tells assistive technology and the end-to-end tests the page is ready.
+    const element = button.current;
+    element?.setAttribute('aria-keyshortcuts', SHORTCUT);
     return () => {
       window.removeEventListener('keydown', onKey);
+      element?.removeAttribute('aria-keyshortcuts');
     };
   }, []);
 
   return (
     <>
       <button
+        ref={button}
         type="button"
-        aria-keyshortcuts="Control+K Meta+K"
         onPointerEnter={preload}
         onFocus={preload}
         onClick={() => {
