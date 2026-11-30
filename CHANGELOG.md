@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: commitlint 21.3, lint-staged 17.6.3, Recharts patch release, `supports-color` 11.
+
+### Fixed
+
+- **`pnpm lint` and `pnpm format`:** Prettier also skips the files a clone ignores locally (`.git/info/exclude`), as Git does, besides `.gitignore` and `.prettierignore`. A personal file in the working tree no longer fails the lint.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
