@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
 ### Added
 
 - **Command palette:** Ctrl+K (⌘K on a Mac), or the search button in the header, opens it.
@@ -274,5 +276,6 @@ The first release: every milestone of the specification (M0–M13). The entries 
 - `AUTH_ISSUER` is a new required API variable (`pnpm dev` adds it to `apps/api/.env`).
 - The tenancy HTTP tests authenticate with signed access tokens instead of a test-only tenant header.
 
-[Unreleased]: https://github.com/Yacineooak/safetyboard/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Yacineooak/safetyboard/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Yacineooak/safetyboard/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Yacineooak/safetyboard/releases/tag/v1.0.0

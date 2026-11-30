@@ -15,8 +15,24 @@ Include the affected version, how to reproduce it and the impact you expect. You
 
 | Version | Supported |
 | ------- | --------- |
-| 1.0.x   | yes       |
-| < 1.0   | no        |
+| 1.1.x   | yes       |
+| < 1.1   | no        |
+
+## Source review (2026-11-30, v1.1.0)
+
+Every trust boundary was reviewed in the source before the first public release: authentication and
+authorization, tenant isolation, the domain endpoints, files and exports, jobs and live events, the BFF,
+and the infrastructure and CI. Each finding was confirmed against the code before it was fixed. None was
+critical or high, and v1.1.0 fixes all of them, each with a regression test
+([CHANGELOG](CHANGELOG.md#110---2026-11-30), under Security):
+
+- **Medium:** an open redirect after sign-in, through a dot segment in the return path.
+- **Medium:** request bodies buffered in the BFF before the session check.
+- **Medium:** event-stream resources leaked when a client left early.
+- **Low:** a cross-tenant activity count, from timeline ids.
+- **Low:** CSV formulas after an inner separator.
+- **Low:** browser-chosen request ids in the audit trail.
+- **Informational:** a browser-chosen client address for the per-IP rate limit.
 
 ## Scans at the release (2026-11-29, v1.0.0)
 
